@@ -22,12 +22,12 @@
 <script src="js/vendor/purify.min.js"></script>
 <!-- Sync-Zusammenführung (Härtung 1.1): Drei-Wege-Merge je Karte/Aufgabe/Prüfung, auch in Vitest getestet -->
 <script src="js/sync-merge.js"></script>
+<!-- Lernlogik als reines, getestetes Modul (Spaced Repetition, Mastery, Lernlast, Antwortprüfung) -->
+<script src="js/learning.js"></script>
 <!-- Neon-Client (Data API + Managed Better Auth), ersetzt Supabase; Supabase-kompatible Fassade -->
 <script type="module" src="js/vendor/neon-client.js"></script>
-<!-- Chart.js für Eltern-Dashboard (lokal gebündelt) -->
-<script src="js/vendor/chart.umd.min.js"></script>
-<!-- SheetJS für XLSX-Export (Feature #14) — lokal gebündelt (CSP-konform, kein CDN) -->
-<script src="js/vendor/xlsx.full.min.js"></script>
+<!-- Chart.js (200 KB) und SheetJS (861 KB) werden erst bei Bedarf über loadVendor() nachgeladen
+     (Strategie-Review P1-16) — vorher lud jede Seite 1 MB, die kaum eine Sitzung braucht. -->
 <style>
 /* ── Sync-Zustand (Härtung 1.1) ────────────────────────────────────── */
 .sync-status{display:block;width:100%;margin-top:6px;padding:4px 8px;border:1px solid var(--border,#e2e8f0);border-radius:6px;background:transparent;color:var(--t3,#94a3b8);font:inherit;font-size:11px;line-height:1.3;text-align:left;cursor:pointer;}
@@ -95,7 +95,7 @@
   <aside id="sidebar" role="navigation" aria-label="Hauptnavigation">
     <div class="sidebar-logo">
       <h2>StudyBuddy <span style="color:var(--acc-yellow)">Pro</span></h2>
-      <span id="sb-version">v2.2</span>
+      <span id="sb-version">v2.3</span>
     </div>
     <div class="sidebar-user">
       <div style="display:flex;align-items:center;gap:10px;">
@@ -207,7 +207,7 @@
  *              Neon Postgres (Data API, RLS) + localStorage als Offline-Cache.
  *              KI-Anfragen werden ausschließlich über die serverseitige
  *              Netlify Function ai-proxy abgewickelt.
- * @version 2.2.0   (Quelle der Wahrheit: package.json — npm run lint:version)
+ * @version 2.3.0   (Quelle der Wahrheit: package.json — npm run lint:version)
  * @license MIT
  *
  * @architecture
@@ -393,7 +393,7 @@ const I18N = {
     'nav.organisation':'Organisation','nav.planner':'Lernplan','nav.pomodoro':'Pomodoro',
     'ms.title':'Schul-Konto (Microsoft)','ms.connected':'verbunden','ms.connect':'Schule verbinden','ms.sync':'Aufgaben holen','ms.disconnect':'Trennen','ms.disconnected':'Schul-Konto getrennt','ms.hint':'Verbinde das Schul-Microsoft-Konto, um Aufgaben & Termine automatisch in den Lernplan zu holen.','ms.fetching':'Hole Schul-Aufgaben…','ms.reconnect':'Bitte Schul-Konto neu verbinden','ms.imported':'{0} Schul-Aufgaben importiert!','ms.no_new':'Keine neuen Aufgaben',
     'ms.paste_title':'Schul-Aufgaben hinzufügen (Text/Foto)','ms.paste_hint':'Aufgaben aus Teams/Schulportal kopieren oder abfotografieren — die KI macht daraus Aufgaben mit Datum. Ohne Schul-Login.','ms.paste_ph':'Aufgaben-Text hier einfügen (z.B. „Mathe S.42 Nr.3 bis Freitag, Bio-Test am 15.07.")','ms.paste_btn':'KI: Aufgaben extrahieren','ms.paste_photo':'Foto/Screenshot','ms.extracting':'KI liest die Aufgaben…','ms.none_found':'Keine Aufgaben erkannt — anderen Text/Foto versuchen',
-    'nav.account':'Konto','nav.subscription':'Abo & Preise','nav.settings':'Einstellungen',
+    'nav.account':'Konto','nav.subscription':'Testphase','nav.settings':'Einstellungen',
     'nav.logout':'Abmelden',
     // Sidebar
     'role.child':'Klasse {0} · Kind-Account',
@@ -438,6 +438,56 @@ const I18N = {
     'tutor.placeholder':'Frag mich etwas…','tutor.send':'Senden →',
     'tutor.typing':'✍️ Tutor tippt…',
     'tutor.no_key':'⚠️ Kein API Key — <a onclick="goPage(\'settings\')" style="cursor:pointer;color:var(--pri)">Einstellungen</a>',
+    'acct.delete_note':'Konto löschen: entfernt dein Konto, alle Kinder-Profile und sämtliche Lerndaten endgültig vom Server.',
+    'acct.delete_btn':'Konto endgültig löschen',
+    'acct.delete_confirm':'Das kann nicht rückgängig gemacht werden. Tippe LÖSCHEN, um dein Konto und alle Daten zu löschen:',
+    'acct.delete_mismatch':'Eingabe stimmt nicht — nichts gelöscht.',
+    'acct.delete_failed':'Löschen fehlgeschlagen. Bitte später erneut versuchen.',
+    'acct.delete_unavailable':'Konto-Löschen ist auf dem Server noch nicht freigeschaltet. Bitte per E-Mail an den Betreiber wenden (siehe Impressum).',
+    'acct.deleted':'Dein Konto und alle Daten wurden gelöscht.',
+    'acct.data_title':'🔐 Deine Daten',
+    'acct.export_note':'Alle Lerndaten dieses Geräts als JSON-Datei herunterladen (Auskunft/Datenübertragbarkeit).',
+    'acct.export_btn':'Daten exportieren',
+    'err.pin_taken':'Diese PIN nutzt schon ein Geschwisterkind. Jedes Kind braucht eine eigene PIN.',
+    'err.pin_policy':'PIN: 8–64 Zeichen, mindestens ein Buchstabe und eine Ziffer.',
+    'err.pin_save':'PIN konnte nicht gespeichert werden — bitte erneut versuchen.',
+    'sub.title':'Testphase',
+    'sub.subtitle':'StudyBuddy ist während der Testphase kostenlos.',
+    'sub.plan':'Testphase',
+    'sub.per_month':'/ Monat',
+    'sub.f1':'Alle Funktionen für Eltern und Kinder',
+    'sub.f2':'KI-Funktionen mit Tageskontingent',
+    'sub.f3':'Keine Zahlungsdaten, kein Abo',
+    'sub.note':'Sollte StudyBuddy später kostenpflichtig werden, erfahrt ihr es vorher. Nichts wird automatisch berechnet.',
+    'legal.terms':'Nutzungsbedingungen',
+    'legal.privacy':'Datenschutz',
+    'legal.imprint':'Impressum',
+    'exam.finish':'Auswertung',
+    'exam.review_wrong':'Diese {0} Fragen solltest du wiederholen:',
+    'exam.wrong_to_cards':'Als Karteikarten übernehmen',
+    'ai.badge':'KI-Karte',
+    'fc.typed_label':'Deine Antwort',
+    'fc.typed_ph':'Antwort eintippen (optional)…',
+    'fc.typed_check':'Prüfen',
+    'fc.typed_correct':'Richtig!',
+    'fc.typed_close':'Fast richtig — kleiner Tippfehler. Vergleiche mit der Lösung.',
+    'fc.typed_wrong':'Noch nicht richtig — schau dir die Lösung genau an.',
+    'fc.typed_yours':'Deine Antwort:',
+    'review.title':'{0} Vorschläge prüfen',
+    'review.hint':'Die KI kann sich irren. Lies jede Karte, korrigiere sie bei Bedarf und wähle ab, was nicht stimmt.',
+    'review.take':'Karte {0} übernehmen',
+    'review.front':'Vorderseite (Frage)',
+    'review.back':'Rückseite (Antwort)',
+    'review.discard':'Alle verwerfen',
+    'review.accept':'Ausgewählte übernehmen',
+    'review.nothing':'Keine Karte ausgewählt — nichts gespeichert.',
+    'review.saved':'🎉 {0} Karten gespeichert — alle heute fällig.',
+    'review.saved_spread':'🎉 {0} Karten gespeichert: {1} heute, {2} an den nächsten Tagen — so bleibt die Tagesportion machbar.',
+    'review.none':'Die KI hat keine verwertbaren Karten geliefert — bitte erneut versuchen.',
+    'review.none_photo':'Keine Karten erkannt — bitte ein schärferes Foto versuchen.',
+    'ai.label':'🤖 KI-generiert · kann Fehler enthalten',
+    'ai.label_long':'Diese Antwort wurde von einer künstlichen Intelligenz erzeugt und kann Fehler enthalten.',
+    'tutor.disclaimer':'Du schreibst mit einer KI, nicht mit einem Menschen. Gib keine persönlichen Daten ein. Bei Sorgen: Nummer gegen Kummer 116 111.',
     // Exam
     'exam.title':'📝 Prüfungsmodus',
     'exam.subtitle':'Teste dein Wissen mit KI-generierten Fragen',
@@ -488,7 +538,7 @@ const I18N = {
     // Page titles
     'page.dashboard':'Dashboard','page.subjects':'Fächer','page.flashcards':'Karteikarten',
     'page.tutor':'KI-Tutor','page.exam':'Prüfungsmodus','page.planner':'Lernplan',
-    'page.pomodoro':'Pomodoro','page.subscription':'Abo & Preise','page.settings':'Einstellungen',
+    'page.pomodoro':'Pomodoro','page.subscription':'Testphase','page.settings':'Einstellungen',
     // Toast messages
     'toast.task_done':'✅ Aufgabe erledigt!','toast.task_open':'Aufgabe wieder offen',
     'toast.task_added':'✅ Aufgabe hinzugefügt!','toast.enter_title':'Titel eingeben!',
@@ -585,7 +635,7 @@ const I18N = {
     'nav.organisation':'Organisation','nav.planner':'Planner','nav.pomodoro':'Pomodoro',
     'ms.title':'School account (Microsoft)','ms.connected':'connected','ms.connect':'Connect school','ms.sync':'Get assignments','ms.disconnect':'Disconnect','ms.disconnected':'School account disconnected','ms.hint':'Connect the school Microsoft account to pull assignments & deadlines into the planner automatically.','ms.fetching':'Fetching school assignments…','ms.reconnect':'Please reconnect the school account','ms.imported':'{0} school assignments imported!','ms.no_new':'No new assignments',
     'ms.paste_title':'Add school assignments (text/photo)','ms.paste_hint':'Copy assignments from Teams/school portal or take a photo — AI turns them into tasks with dates. No school login.','ms.paste_ph':'Paste assignment text here (e.g. "Math p.42 #3 by Friday, Bio test on 15 Jul")','ms.paste_btn':'AI: Extract tasks','ms.paste_photo':'Photo/Screenshot','ms.extracting':'AI is reading the assignments…','ms.none_found':'No tasks recognized — try other text/photo',
-    'nav.account':'Account','nav.subscription':'Subscription','nav.settings':'Settings',
+    'nav.account':'Account','nav.subscription':'Free trial','nav.settings':'Settings',
     'nav.logout':'Sign out',
     'role.child':'Year {0} · Student Account',
     'dash.greeting':'Hello, {0}! 👋','dash.subtitle':'Your learning progress at a glance',
@@ -670,7 +720,7 @@ const I18N = {
     'child.email_ph':'child@example.com','child.class_ph':'e.g. 7b or Year 11',
     'page.dashboard':'Dashboard','page.subjects':'Subjects','page.flashcards':'Flashcards',
     'page.tutor':'AI Tutor','page.exam':'Exam Mode','page.planner':'Planner',
-    'page.pomodoro':'Pomodoro','page.subscription':'Subscription','page.settings':'Settings',
+    'page.pomodoro':'Pomodoro','page.subscription':'Free trial','page.settings':'Settings',
     'toast.task_done':'✅ Task completed!','toast.task_open':'Task reopened',
     'toast.task_added':'✅ Task added!','toast.enter_title':'Enter a title!',
     'toast.fill_card':'Fill in front and back!','toast.card_added':'Card added! ✓',
@@ -759,7 +809,7 @@ const I18N = {
     'nav.organisation':'Organisation','nav.planner':'Planning','nav.pomodoro':'Pomodoro',
     'ms.title':'Compte scolaire (Microsoft)','ms.connected':'connecté','ms.connect':'Connecter l école','ms.sync':'Récupérer les devoirs','ms.disconnect':'Déconnecter','ms.disconnected':'Compte scolaire déconnecté','ms.hint':'Connecte le compte Microsoft scolaire pour importer automatiquement devoirs et échéances dans le planning.','ms.fetching':'Récupération des devoirs…','ms.reconnect':'Reconnecte le compte scolaire','ms.imported':'{0} devoirs importés !','ms.no_new':'Aucun nouveau devoir',
     'ms.paste_title':'Ajouter des devoirs (texte/photo)','ms.paste_hint':'Copie les devoirs depuis Teams/le portail ou prends une photo — l IA en fait des tâches avec dates. Sans connexion scolaire.','ms.paste_ph':'Colle le texte des devoirs ici (p. ex. « Maths p.42 n°3 pour vendredi, contrôle de bio le 15/07 »)','ms.paste_btn':'IA : extraire les tâches','ms.paste_photo':'Photo/Capture','ms.extracting':'L IA lit les devoirs…','ms.none_found':'Aucune tâche reconnue — essaie un autre texte/photo',
-    'nav.account':'Compte','nav.subscription':'Abonnement','nav.settings':'Paramètres',
+    'nav.account':'Compte','nav.subscription':'Phase de test','nav.settings':'Paramètres',
     'nav.logout':'Déconnexion',
     'role.child':'Classe {0} · Compte Élève',
     'dash.greeting':'Bonjour, {0} ! 👋','dash.subtitle':'Ton progrès scolaire en un coup d\'œil',
@@ -844,7 +894,7 @@ const I18N = {
     'child.email_ph':'enfant@exemple.fr','child.class_ph':'ex. 5ème ou Terminale',
     'page.dashboard':'Tableau de bord','page.subjects':'Matières','page.flashcards':'Fiches',
     'page.tutor':'Tuteur IA','page.exam':'Mode Examen','page.planner':'Planning',
-    'page.pomodoro':'Pomodoro','page.subscription':'Abonnement','page.settings':'Paramètres',
+    'page.pomodoro':'Pomodoro','page.subscription':'Phase de test','page.settings':'Paramètres',
     'toast.task_done':'✅ Tâche terminée !','toast.task_open':'Tâche rouverte',
     'toast.task_added':'✅ Tâche ajoutée !','toast.enter_title':'Entrez un titre !',
     'toast.fill_card':'Remplissez recto et verso !','toast.card_added':'Fiche ajoutée ! ✓',
@@ -933,7 +983,7 @@ const I18N = {
     'nav.organisation':'Organización','nav.planner':'Planificador','nav.pomodoro':'Pomodoro',
     'ms.title':'Cuenta escolar (Microsoft)','ms.connected':'conectada','ms.connect':'Conectar escuela','ms.sync':'Obtener tareas','ms.disconnect':'Desconectar','ms.disconnected':'Cuenta escolar desconectada','ms.hint':'Conecta la cuenta Microsoft escolar para traer tareas y fechas al planificador automáticamente.','ms.fetching':'Obteniendo tareas escolares…','ms.reconnect':'Vuelve a conectar la cuenta escolar','ms.imported':'¡{0} tareas escolares importadas!','ms.no_new':'Sin tareas nuevas',
     'ms.paste_title':'Añadir tareas escolares (texto/foto)','ms.paste_hint':'Copia las tareas de Teams/portal escolar o haz una foto — la IA las convierte en tareas con fecha. Sin inicio de sesión escolar.','ms.paste_ph':'Pega aquí el texto de las tareas (p. ej. «Mates pág.42 n.º3 para el viernes, examen de bio el 15/07»)','ms.paste_btn':'IA: extraer tareas','ms.paste_photo':'Foto/Captura','ms.extracting':'La IA lee las tareas…','ms.none_found':'No se reconocieron tareas — prueba con otro texto/foto',
-    'nav.account':'Cuenta','nav.subscription':'Suscripción','nav.settings':'Ajustes',
+    'nav.account':'Cuenta','nav.subscription':'Fase de prueba','nav.settings':'Ajustes',
     'nav.logout':'Cerrar sesión',
     'role.child':'Clase {0} · Cuenta Alumno',
     'dash.greeting':'¡Hola, {0}! 👋','dash.subtitle':'Tu progreso de aprendizaje de un vistazo',
@@ -973,6 +1023,56 @@ const I18N = {
     'tutor.placeholder':'Hazme una pregunta…','tutor.send':'Enviar →',
     'tutor.typing':'✍️ El tutor escribe…',
     'tutor.no_key':'⚠️ Sin clave API — <a onclick="goPage(\'settings\')" style="cursor:pointer;color:var(--pri)">Ajustes</a>',
+    'acct.delete_note':'Eliminar cuenta: borra definitivamente tu cuenta, todos los perfiles de niños y todos los datos de aprendizaje del servidor.',
+    'acct.delete_btn':'Eliminar cuenta definitivamente',
+    'acct.delete_confirm':'No se puede deshacer. Escribe LÖSCHEN para eliminar tu cuenta y todos los datos:',
+    'acct.delete_mismatch':'La entrada no coincide — no se borró nada.',
+    'acct.delete_failed':'Error al eliminar. Inténtalo más tarde.',
+    'acct.delete_unavailable':'La eliminación aún no está activada en el servidor. Contacta al operador por correo (ver aviso legal).',
+    'acct.deleted':'Tu cuenta y todos los datos han sido eliminados.',
+    'acct.data_title':'🔐 Tus datos',
+    'acct.export_note':'Descargar todos los datos de aprendizaje de este dispositivo como JSON (acceso/portabilidad).',
+    'acct.export_btn':'Exportar datos',
+    'err.pin_taken':'Un hermano ya usa este PIN. Cada niño necesita su propio PIN.',
+    'err.pin_policy':'PIN: 8–64 caracteres, al menos una letra y un dígito.',
+    'err.pin_save':'No se pudo guardar el PIN — inténtalo de nuevo.',
+    'sub.title':'Fase de prueba',
+    'sub.subtitle':'StudyBuddy es gratis durante la fase de prueba.',
+    'sub.plan':'Fase de prueba',
+    'sub.per_month':'/ mes',
+    'sub.f1':'Todas las funciones para padres e hijos',
+    'sub.f2':'Funciones de IA con cupo diario',
+    'sub.f3':'Sin datos de pago, sin suscripción',
+    'sub.note':'Si StudyBuddy pasa a ser de pago, se avisará antes. No se cobra nada automáticamente.',
+    'legal.terms':'Condiciones de uso (alemán)',
+    'legal.privacy':'Privacidad (alemán)',
+    'legal.imprint':'Aviso legal (alemán)',
+    'exam.finish':'Ver resultados',
+    'exam.review_wrong':'Repasa estas {0} preguntas:',
+    'exam.wrong_to_cards':'Crear tarjetas',
+    'ai.badge':'Tarjeta IA',
+    'fc.typed_label':'Tu respuesta',
+    'fc.typed_ph':'Escribe tu respuesta (opcional)…',
+    'fc.typed_check':'Comprobar',
+    'fc.typed_correct':'¡Correcto!',
+    'fc.typed_close':'Casi — pequeño error de escritura. Compara con la respuesta.',
+    'fc.typed_wrong':'Todavía no — mira bien la respuesta.',
+    'fc.typed_yours':'Tu respuesta:',
+    'review.title':'Revisar {0} sugerencias',
+    'review.hint':'La IA puede equivocarse. Lee cada tarjeta, corrígela si hace falta y desmarca lo incorrecto.',
+    'review.take':'Conservar tarjeta {0}',
+    'review.front':'Anverso (pregunta)',
+    'review.back':'Reverso (respuesta)',
+    'review.discard':'Descartar todo',
+    'review.accept':'Guardar seleccionadas',
+    'review.nothing':'Ninguna tarjeta seleccionada — no se guardó nada.',
+    'review.saved':'🎉 {0} tarjetas guardadas — todas para hoy.',
+    'review.saved_spread':'🎉 {0} tarjetas guardadas: {1} hoy, {2} en los próximos días.',
+    'review.none':'La IA no devolvió tarjetas útiles — inténtalo de nuevo.',
+    'review.none_photo':'No se reconocieron tarjetas — prueba una foto más nítida.',
+    'ai.label':'🤖 Generado por IA · puede contener errores',
+    'ai.label_long':'Esta respuesta fue generada por inteligencia artificial y puede contener errores.',
+    'tutor.disclaimer':'Estás hablando con una IA, no con una persona. No introduzcas datos personales. Si algo te preocupa: Nummer gegen Kummer 116 111.',
     'exam.title':'📝 Modo Examen',
     'exam.subtitle':'Pon a prueba tu conocimiento con preguntas generadas por IA',
     'exam.new':'Iniciar nuevo examen','exam.subject':'Asignatura','exam.num_q':'Número de preguntas',
@@ -1013,7 +1113,7 @@ const I18N = {
     'settings.reset_btn':'Eliminar todo el progreso',
     'page.dashboard':'Panel','page.subjects':'Asignaturas','page.flashcards':'Tarjetas',
     'page.tutor':'Tutor IA','page.exam':'Modo Examen','page.planner':'Planificador',
-    'page.pomodoro':'Pomodoro','page.subscription':'Suscripción','page.settings':'Ajustes',
+    'page.pomodoro':'Pomodoro','page.subscription':'Fase de prueba','page.settings':'Ajustes',
     'toast.task_done':'✅ ¡Tarea completada!','toast.task_open':'Tarea reabierta',
     'toast.task_added':'✅ ¡Tarea añadida!','toast.enter_title':'¡Introduce un título!',
     'toast.fill_card':'¡Rellena anverso y reverso!','toast.card_added':'¡Tarjeta añadida! ✓',
@@ -1146,8 +1246,32 @@ function renderTooltip(label, tipKey) {
  * @param {string[][]} rows     — Zeilen; erste Zeile = Header
  * @param {string}     [sheetName='Export'] — Name des Arbeitsblatts
  */
-function exportXLSX(filename, rows, sheetName = 'Export') {
+/**
+ * Lädt eine lokale Vendor-Bibliothek einmalig nach (gleiche Herkunft, CSP 'self').
+ * @param {'chart'|'xlsx'} name
+ * @returns {Promise<boolean>} true, wenn die Bibliothek danach verfügbar ist
+ */
+const _vendorLoads = {};
+function loadVendor(name) {
+  const src = { chart: 'js/vendor/chart.umd.min.js', xlsx: 'js/vendor/xlsx.full.min.js' }[name];
+  const ready = () => (name === 'chart' ? typeof Chart !== 'undefined' : typeof XLSX !== 'undefined');
+  if (!src) return Promise.resolve(false);
+  if (ready()) return Promise.resolve(true);
+  if (!_vendorLoads[name]) {
+    _vendorLoads[name] = new Promise(resolve => {
+      const el = document.createElement('script');
+      el.src = src;
+      el.onload = () => resolve(ready());
+      el.onerror = () => { console.warn('[Vendor] Nachladen fehlgeschlagen:', src); delete _vendorLoads[name]; resolve(false); };
+      document.head.appendChild(el);
+    });
+  }
+  return _vendorLoads[name];
+}
+
+async function exportXLSX(filename, rows, sheetName = 'Export') {
   if (!rows || rows.length <= 1) { toast(t('export.empty')); return; }
+  await loadVendor('xlsx'); // schlägt das fehl, greift unten der CSV-Fallback
 
   if (typeof XLSX !== 'undefined') {
     // SheetJS-Pfad — echtes .xlsx
@@ -1325,8 +1449,8 @@ function buildTutorPrompt(subject, grade, lang) {
   const langNoteFr   = isLangSubj ? ` Réponses et explications en ${answerLang}.` : '';
   const langNoteEs   = isLangSubj ? ` Respuestas y explicaciones en ${answerLang}.` : '';
   const p = {
-    de: `Du bist StudyBuddy, ein freundlicher KI-Lernassistent für Klasse ${grade} im Fach ${subject}. Erkläre verständlich auf Deutsch, max. 3–4 Sätze.${langNote}`,
-    en: `You are StudyBuddy, a friendly AI tutor for Year ${grade} studying ${subject}. Explain clearly in English, max 3–4 sentences.${langNoteEn}`,
+    de: `Du bist StudyBuddy, ein geduldiger KI-Lerncoach für Klasse ${grade} im Fach ${subject}. Arbeite schrittweise: Kläre zuerst, was die Schülerin oder der Schüler schon weiß, gib dann einen Hinweis oder den nächsten Zwischenschritt und lass sie/ihn selbst weiterdenken. Die vollständige Lösung erst, wenn nach zwei Hinweisen noch nicht weitergekommen wurde oder ausdrücklich ein Erklärbeispiel gewünscht ist. Prüfe Rechnungen sorgfältig. Kurz und altersgerecht, höchstens 5 Sätze, auf Deutsch.${langNote}`,
+    en: `You are StudyBuddy, a patient AI learning coach for Year ${grade} studying ${subject}. Work step by step: first check what the student already knows, then give a hint or the next step and let them think. Give the full solution only after two hints or when a worked example is explicitly requested. Check calculations carefully. Short and age-appropriate, max 5 sentences, in English.${langNoteEn}`,
     fr: `Tu es StudyBuddy, un assistant IA pour la classe ${grade} en ${subject}. Explique clairement en français, max 3–4 phrases.${langNoteFr}`,
     es: `Eres StudyBuddy, un asistente IA para el curso ${grade} en ${subject}. Explica claramente en español, máx. 3-4 frases.${langNoteEs}`,
   };
@@ -1349,8 +1473,8 @@ function buildExamPrompt(subject, grade, lang, num) {
     es: `Creador de examen curso ${grade}. Solo JSON.${isLangSubj ? ` Preguntas y opciones en ${qLang}.` : ''}`,
   };
   const user = {
-    de: `${num} MC-Fragen zu ${subject} Klasse ${grade}. NUR JSON:[{"q":"Frage?","opts":["A","B","C","D"],"correct":0}]`,
-    en: `${num} MC questions on ${subject} Year ${grade}. JSON ONLY:[{"q":"Question?","opts":["A","B","C","D"],"correct":0}]`,
+    de: `${num} MC-Fragen zu ${subject} Klasse ${grade}. Genau eine Option ist richtig, die falschen sind plausibel, keine Dubletten. Feld "why": 1 Satz, warum die richtige Antwort stimmt. NUR JSON:[{"q":"Frage?","opts":["A","B","C","D"],"correct":0,"why":"Begründung"}]`,
+    en: `${num} MC questions on ${subject} Year ${grade}. Exactly one option is correct, wrong ones plausible, no duplicates. Field "why": 1 sentence why the correct answer is right. JSON ONLY:[{"q":"Question?","opts":["A","B","C","D"],"correct":0,"why":"Reason"}]`,
     fr: `${num} QCM sur ${subject} classe ${grade}. JSON UNIQUEMENT:[{"q":"Question?","opts":["A","B","C","D"],"correct":0}]`,
     es: `${num} preguntas MC de ${subject} curso ${grade}. SOLO JSON:[{"q":"¿Pregunta?","opts":["A","B","C","D"],"correct":0}]`,
   };
@@ -1435,6 +1559,12 @@ let D = { cards:{}, tasks:[], exams:[], sessions:[], xp:0, streak:0, lastStudy:0
 
 /** @type {string|null} PIN des aktuellen Kind-Logins (nur im Speicher — für PIN-verifizierte Sync-RPCs) */
 let _childPin = null;
+/** Kind-Sitzungs-Token (Migration 007) — ersetzt die PIN für Cloud-Sync und KI-Token. */
+let _childSession = null;
+/** Parameter für load/sync_child_data: Sitzung, falls vorhanden, sonst PIN (DB vor 007). */
+function _childCred() {
+  return _childSession ? { p_session: _childSession } : { p_pin: _childPin };
+}
 /** @type {boolean} true sobald Daten (lokal + Cloud) geladen sind. Verhindert, dass früher save()
  *  im Login-Flow leere Daten in die Cloud schreibt und Cloud-Daten überschreibt. */
 let _dataLoaded = false;
@@ -1503,28 +1633,24 @@ const PROVIDERS = {
 };
 
 /**
- * Speichert die aktuellen AI-Provider-Einstellungen in localStorage.
- * Zweck: Kind-Accounts erben den Key des Elternteils über localStorage
- * (selbes Gerät). Für Auth-Nutzer wird der Key nach DB-Speicherung aus
- * AI[provider] geleert — localStorage behält den Key für die Kindvererbung.
+ * Speichert nur den gewählten KI-Anbieter in localStorage — nie einen Key
+ * (Strategie-Review P1-19). Keys liegen ausschließlich in api_keys (kein SELECT
+ * für Client-Rollen); der Proxy löst sie serverseitig auf, auch für Kinder
+ * (Kind-Token → parent_id). Früher abgelegte Keys werden beim Laden entfernt.
  *
  * @async
  * @returns {Promise<void>}
  */
 async function saveAIKeys() {
   const email = U?.email || U?.parentEmail || 'anon';
-  // localStorage für Kind-Vererbung (key bleibt auf Gerät)
   try {
-    localStorage.setItem('sb_aikeys_' + email, JSON.stringify({
-      provider: AI.provider, claude: AI.claude, openai: AI.openai, gemini: AI.gemini,
-    }));
-  } catch(e) { console.warn('[AI-Keys] Lokales Speichern fehlgeschlagen:', e.message); }
+    localStorage.setItem('sb_aikeys_' + email, JSON.stringify({ provider: AI.provider }));
+  } catch (e) { reportError('KI-Einstellung speichern', e, { level: 'warning' }); }
 }
 
 /**
- * Lädt AI-Provider-Einstellungen aus localStorage in den AI-State.
- *   - Kinder: emailOrParent = Eltern-E-Mail → erben Keys des Elternteils
- *   - Auth-Nutzer: eigene E-Mail (Keys im Backend, nur provider-Name gespeichert)
+ * Lädt den gewählten KI-Anbieter aus localStorage. Alt-Einträge mit Klartext-Keys
+ * (vor 2.3.0) werden dabei bereinigt und ohne Key zurückgeschrieben.
  *
  * @param {string} [emailOrParent] — Schlüssel für localStorage-Eintrag
  * @returns {boolean} true wenn Daten gefunden und geladen
@@ -1533,8 +1659,14 @@ function loadAIKeys(emailOrParent) {
   const email = emailOrParent || U?.email || 'anon';
   try {
     const saved = localStorage.getItem('sb_aikeys_' + email);
-    if (saved) { Object.assign(AI, JSON.parse(saved)); return true; }
-  } catch(e) { console.warn('[AI-Keys] Lokales Laden fehlgeschlagen:', e.message); }
+    if (!saved) return false;
+    const parsed = JSON.parse(saved) || {};
+    if (PROVIDERS[parsed.provider]) AI.provider = parsed.provider;
+    if (parsed.claude || parsed.openai || parsed.gemini) {
+      localStorage.setItem('sb_aikeys_' + email, JSON.stringify({ provider: AI.provider }));
+    }
+    return true;
+  } catch (e) { reportError('KI-Einstellung laden', e, { level: 'warning' }); }
   return false;
 }
 
@@ -1624,11 +1756,12 @@ async function ensureChildToken() {
   try { cs = JSON.parse(sessionStorage.getItem('sb_child_session') || '{}') || {}; } catch(e) { cs = {}; }
   const now = Math.floor(Date.now() / 1000);
   if (cs.child_token && cs.child_token_exp && cs.child_token_exp - 60 > now) return cs.child_token;
-  if (!U.parentEmail || !_childPin) throw new Error('Kind-Sitzung abgelaufen — bitte neu einloggen');
+  // Seit Migration 007 nimmt child-token nur noch das Sitzungs-Token, nie die PIN.
+  if (!_childSession) throw new Error('Kind-Sitzung abgelaufen — bitte neu einloggen');
   const r = await fetch(CFG.CHILD_TOKEN, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ parentEmail: U.parentEmail, pin: _childPin }),
+    body: JSON.stringify({ childId: U.id, session: _childSession }),
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok || !data.token) throw new Error(data?.error || 'Kind-Token konnte nicht ausgestellt werden — bitte neu einloggen');
@@ -2201,11 +2334,11 @@ async function _pullAndMerge(withStats) {
   if (!sb || !U || U.isDemo) return { ok: false, changed: false };
   let cloud = null;
   if (U.isChild) {
-    if (!U.id || !_childPin) return { ok: false, changed: false };
-    const { data, error } = await sb.rpc('load_child_data', { p_child_id: U.id, p_pin: _childPin });
+    if (!U.id || !(_childSession || _childPin)) return { ok: false, changed: false };
+    const { data, error } = await sb.rpc('load_child_data', { p_child_id: U.id, ..._childCred() });
     if (error) throw error;
     if (data && data.error) {
-      reportError('Cloud-Daten laden', data.error === 'pin' ? 'PIN ungültig' : data.error, { toast: data.error === 'pin' ? t('err.child_pin') : t('err.cloud_load') });
+      reportError('Cloud-Daten laden', (data.error === 'pin' || data.error === 'session') ? 'Kind-Anmeldung ungültig' : data.error, { toast: (data.error === 'pin' || data.error === 'session') ? t('err.child_pin') : t('err.cloud_load') });
       return { ok: false, changed: false };
     }
     cloud = data;
@@ -2273,7 +2406,7 @@ function syncData() {
 function _rpcSync(rows) {
   if (U.isChild) {
     return sb.rpc('sync_child_data', {
-      p_child_id: U.id, p_pin: _childPin,
+      p_child_id: U.id, ..._childCred(),
       p_cards: rows.cards, p_tasks: rows.tasks, p_exams: rows.exams,
       p_xp: D.xp || 0, p_streak: D.streak || 0,
       p_correct: D.correct || 0, p_total: D.total || 0,
@@ -2291,7 +2424,7 @@ function _rpcSync(rows) {
  */
 async function _syncDataNow() {
   if (!sb || !U || !_dataLoaded || U.isDemo) return;
-  if (U.isChild && (!U.id || !_childPin)) return;
+  if (U.isChild && (!U.id || !(_childSession || _childPin))) return;
   if (_syncBusy) { _syncAgain = true; return; }
   _syncBusy = true;
   try {
@@ -2312,7 +2445,7 @@ async function _syncDataNow() {
         throw error;
       }
       if (data && data.error) {
-        reportError('Cloud-Sync', data.error === 'pin' ? 'PIN ungültig' : data.error, { toast: data.error === 'pin' ? t('err.child_pin') : t('err.sync_data') });
+        reportError('Cloud-Sync', (data.error === 'pin' || data.error === 'session') ? 'Kind-Anmeldung ungültig' : data.error, { toast: (data.error === 'pin' || data.error === 'session') ? t('err.child_pin') : t('err.sync_data') });
         _setSyncState('failed');
         return;
       }
@@ -2398,7 +2531,7 @@ function safeHTML(html) {
  * @returns {Promise<string>} KI-Antwort als Plaintext
  * @throws {Error} Bei Rate-Limit, fehlendem Key oder Proxy-Fehler
  */
-async function ai(messages, system, maxTok=400, useCache=true, image=null) {
+async function ai(messages, system, maxTok=400, useCache=true, image=null, purpose='task') {
   const prov = AI.provider;
   if (image) useCache = false; // Bild/PDF-Anfragen nicht cachen (Cache-Key basiert nur auf Text)
 
@@ -2417,7 +2550,8 @@ async function ai(messages, system, maxTok=400, useCache=true, image=null) {
 
   // Headers aufbauen
   const headers = { 'Content-Type': 'application/json' };
-  const payload = { provider: prov, messages, system, maxTok };
+  // purpose: 'tutor' aktiviert serverseitig den Krisen-Pfad (ai-proxy + _lib/safety.mjs)
+  const payload = { provider: prov, messages, system, maxTok, purpose };
   if (image) payload.image = image; // { mime, data } für Vision/PDF
 
   // Netlify Function: Bearer-Token nur wenn angemeldet (Neon-Auth-JWT).
@@ -2493,7 +2627,7 @@ async function init() {
   // PIN aus Kind-Session wiederherstellen (auch nach Reload, wenn U aus localStorage kommt)
   try {
     const cs = sessionStorage.getItem('sb_child_session');
-    if (cs) _childPin = JSON.parse(cs).pin || null;
+    if (cs) { const o = JSON.parse(cs); _childSession = o.session || null; _childPin = o.session ? null : (o.pin || null); }
   } catch(e) { console.warn('[Kind-Session] PIN nicht wiederherstellbar:', e.message); }
 
   // 1. Neon-Auth-Session prüfen (echter Login) — einzige Legitimation für Konto-Nutzer
@@ -2510,7 +2644,9 @@ async function init() {
       if (p.role === 'parent') {
         const { data: ch, error: cErr } = await sb.from('children').select('*').eq('parent_id', session.user.id);
         if (cErr) reportError('Kinder laden', cErr, { level: 'warning' });
-        children = ch || (cachedSame && cachedSame.children) || [];
+        // Klartext-PIN (DB vor Migration 007) nie in den lokalen Speicher übernehmen — nur has_pin
+        const strip = (list) => (list || []).map(({ pin, ...c }) => ({ ...c, has_pin: c.has_pin ?? Boolean(pin) }));
+        children = strip(ch || (cachedSame && cachedSame.children));
       }
       U = {
         id: session.user.id,
@@ -2559,7 +2695,8 @@ async function init() {
     const childSession = sessionStorage.getItem('sb_child_session');
     if (childSession) {
       const c = JSON.parse(childSession);
-      _childPin = c.pin || null; // im Speicher halten für PIN-verifizierte Cloud-Sync-RPCs
+      _childSession = c.session || null; // Sitzungs-Token (Migration 007)
+      _childPin = c.session ? null : (c.pin || null); // Übergang: DB vor 007 verlangt noch die PIN
       U = {
         id: c.child_id,
         email: '',
@@ -2673,8 +2810,8 @@ function populateDemoData() {
     {id:'c3',front:'Wie lautet die Formel für den Kreisumfang?',back:'U = 2 × π × r',level:3,due:Date.now()+86400000*3},
   ];
   D.cards['Deutsch'] = [
-    {id:'c4',front:'Was ist ein Metapher?',back:'Ein sprachliches Bild, das zwei Dinge ohne "wie" vergleicht (z.B. "Lebensweg")',level:1,due:0},
-    {id:'c5',front:'Was ist ein Hyperbel?',back:'Eine extreme Übertreibung als Stilmittel (z.B. "tausendmal gesagt")',level:0,due:0},
+    {id:'c4',front:'Was ist eine Metapher?',back:'Ein sprachliches Bild, das zwei Dinge ohne "wie" vergleicht (z.B. "Lebensweg")',level:1,due:0},
+    {id:'c5',front:'Was ist eine Hyperbel (Stilmittel)?',back:'Eine extreme Übertreibung als Stilmittel (z.B. "tausendmal gesagt")',level:0,due:0},
   ];
   D.tasks = [
     {id:'t1',title:'Mathe Hausaufgaben S.47',subject:'Mathematik',due:new Date(Date.now()+86400000).toISOString().split('T')[0],completed:false},
@@ -3056,7 +3193,7 @@ function goPage(page, params={}) {
     dashboard:'Dashboard', subjects:'Fächer', flashcards:'Karteikarten', tutor:'KI-Tutor',
     exam:'Prüfungsmodus', planner:'Lernplan', pomodoro:'Pomodoro',
     parent:'Eltern-Übersicht', children:'Kinder', teacher:'Lehrer-Dashboard',
-    subscription:'Abo & Preise', settings:'Einstellungen'
+    subscription:'Testphase', settings:'Einstellungen'
   };
   const pageTitle = pageTitleKeys[page] ? t(pageTitleKeys[page]) : (titles[page] || page);
   document.getElementById('header-title').textContent = pageTitle;
@@ -3280,12 +3417,8 @@ let FC = { subj:null, idx:0, flipped:false, topic:'Alle', exam:null, mode:'learn
 function _shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
 /** 4 Multiple-Choice-Optionen: richtige Rückseite + 3 plausible Ablenker (bevorzugt gleiches Thema). */
 function _mcOptions(card, subj){
-  const correct = card.back;
-  const all = (D.cards[subj]||[]).filter(c=>c.id!==card.id && c.back && c.back!==correct);
-  let cand = [...new Set(all.filter(c=>card.topic && c.topic===card.topic).map(c=>c.back))];
-  if (cand.length < 3) cand = [...new Set([...cand, ...all.map(c=>c.back)])];
-  _shuffle(cand);
-  return _shuffle([correct, ...cand.slice(0,3)]);
+  // js/learning.js: keine Dubletten (auch nicht nach Normalisierung), gleiches Thema bevorzugt
+  return SBLearn.mcOptions(card, D.cards[subj] || []).options;
 }
 /** Wechselt zwischen Lern- (Aufdecken) und Test- (Multiple-Choice) Modus. */
 function setFCMode(m){ FC.mode = (m==='test'?'test':'learn'); FC.answered=null; FC.mcOpts=null; FC.mcForKey=''; FC.flipped=false; FC.idx=0; renderFC(document.getElementById('content')); }
@@ -3306,10 +3439,12 @@ function _mcBlockHTML(card, due, mc){
           if (i===mc.correctIdx){ bg='rgba(16,185,129,.15)'; bd='var(--success)'; }
           else if (i===mc.answered){ bg='rgba(239,68,68,.15)'; bd='var(--danger)'; }
         }
-        return `<button onclick="mcPick(${i})" ${mc.answered!=null?'disabled':''} style="text-align:left;padding:14px 16px;background:${bg};border:2px solid ${bd};border-radius:var(--r-md);font-size:14px;line-height:1.4;cursor:${mc.answered!=null?'default':'pointer'};color:var(--t1);">${String.fromCharCode(65+i)}) ${safe(o)}</button>`;
+        // Richtig/Falsch nicht nur über Farbe (WCAG 1.4.1): Symbol + Text für Screenreader
+        const mark = mc.answered==null ? '' : i===mc.correctIdx ? ` <span aria-hidden="true">✓</span><span class="sr-only">(${t('test.correct')})</span>` : i===mc.answered ? ` <span aria-hidden="true">✗</span><span class="sr-only">(${t('test.wrong')})</span>` : '';
+        return `<button onclick="mcPick(${i})" ${mc.answered!=null?'disabled':''} style="text-align:left;padding:14px 16px;background:${bg};border:2px solid ${bd};border-radius:var(--r-md);font-size:14px;line-height:1.4;cursor:${mc.answered!=null?'default':'pointer'};color:var(--t1);">${String.fromCharCode(65+i)}) ${safe(o)}${mark}</button>`;
       }).join('')}
     </div>
-    ${mc.answered!=null ? `<div style="text-align:center;margin-top:16px;">
+    ${mc.answered!=null ? `<div style="text-align:center;margin-top:16px;" role="status">
       <div style="font-weight:700;margin-bottom:10px;color:${mc.answered===mc.correctIdx?'var(--success)':'var(--danger)'};">${mc.answered===mc.correctIdx?('✅ '+t('test.correct')):('❌ '+t('test.wrong'))}</div>
       ${mc.answered!==mc.correctIdx?`<div style="font-size:13px;color:var(--t2);margin-bottom:10px;">${t('test.correct_was')} <b>${safe(card.back)}</b></div>`:''}
       ${_explainHTML(card)}
@@ -3359,7 +3494,7 @@ function _newTopic() {
 }
 
 /** Gilt eine Karte als „beherrscht"? (3× hintereinander richtig — reps wird bei Fehler zurückgesetzt) */
-function _isMastered(c) { return (c.reps || 0) >= 3; }
+function _isMastered(c) { return SBLearn.isMastered(c); }
 
 /**
  * Beherrschungs-Statistik für die aktuell sichtbare Kartenmenge (Fach+Thema bzw. Prüfung).
@@ -3379,6 +3514,34 @@ function fcReveal(conf) {
   FC.confidence = conf || null;
   FC.flipped = true;
   renderFC(document.getElementById('content'));
+  document.getElementById('fc-card')?.focus();
+}
+
+/**
+ * Antwort eintippen statt nur aufdecken (Strategie-Review P1-6): prüft tolerant
+ * mit js/learning.js und deckt danach auf. Das Ergebnis steht über den
+ * Bewertungs-Knöpfen; ein „Falsch" lässt sich so nicht mehr bequem wegklicken.
+ */
+function fcCheckTyped(cardId) {
+  const inp = document.getElementById('fc-typed');
+  const given = inp?.value || '';
+  const card = _findCard(cardId);
+  if (!card) return;
+  FC.typed = { id: cardId, given: given.slice(0, 300), result: SBLearn.checkAnswer(given, card.back) };
+  if (FC.typed.result === 'empty') { FC.typed = null; return inp?.focus(); }
+  fcReveal(null);
+}
+
+/** Ergebnis-Zeile der eingetippten Antwort (nur für die aktuelle Karte). */
+function _typedResultHTML(card) {
+  const ty = FC.typed;
+  if (!ty || ty.id !== card.id) return '';
+  const ok = ty.result === 'correct' || ty.result === 'close';
+  const msg = ty.result === 'correct' ? t('fc.typed_correct') : ty.result === 'close' ? t('fc.typed_close') : t('fc.typed_wrong');
+  return `<div role="status" style="text-align:center;margin-top:12px;padding:10px;border-radius:var(--r-md);border:2px solid ${ok?'var(--success)':'var(--danger)'};font-size:13px;">
+    <div style="font-weight:700;">${ok?'✅':'❌'} ${msg}</div>
+    <div style="color:var(--t2);margin-top:4px;">${t('fc.typed_yours')} <b>${safe(ty.given)}</b></div>
+  </div>`;
 }
 
 /** HTML des Erklär-Blocks („💡 Warum") für eine Karte — vorhandene Erklärung oder On-demand-Button. */
@@ -3411,7 +3574,7 @@ function _exams(opts) {
       const key = c.examName + '|' + c.examDate;
       let e = map.get(key);
       if (!e) { e = { name: c.examName, date: c.examDate, key, subjects: new Set(), total: 0, mastered: 0 }; map.set(key, e); }
-      e.total++; if ((c.reps || 0) >= 2) e.mastered++; e.subjects.add(subj);
+      e.total++; if (_isMastered(c)) e.mastered++; e.subjects.add(subj);
     }
   }
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -3518,15 +3681,20 @@ function renderFC(el) {
 
     ${due.length ? `${FC.mode==='test' ? _mcBlockHTML(card, due, mc) : `
     <div style="max-width:500px;margin:0 auto;">
-      <div onclick="FC.flipped=!FC.flipped;renderFC(document.getElementById('content'))"
+      <div id="fc-card" role="button" tabindex="0" aria-live="polite"
+           aria-label="${FC.flipped?t('fc.answer'):t('fc.question')}: ${safe(FC.flipped?card.back:card.front)} — ${FC.flipped?t('fc.flip_back'):t('fc.flip_reveal')}"
+           onclick="FC.flipped=!FC.flipped;renderFC(document.getElementById('content'));document.getElementById('fc-card')?.focus()"
+           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}"
            style="background:var(--bg-card);border:2px solid var(--border);border-radius:var(--r-xl);padding:48px 32px;text-align:center;cursor:pointer;min-height:200px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;box-shadow:var(--shadow-md);transition:transform .1s;" onmouseover="this.style.transform='scale(1.01)'" onmouseout="this.style.transform='scale(1)'">
         <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--t3);">${FC.flipped?t('fc.answer'):t('fc.question')} ${FC.idx+1}/${due.length}</div>
         ${card.topic?`<div style="font-size:11px;color:var(--pri);font-weight:600;">📂 ${safe(card.topic)}</div>`:''}
         ${card.examName?`<div style="font-size:11px;color:var(--warning);font-weight:600;">📝 ${safe(card.examName)}${card.examDate?' · '+_fmtDate(card.examDate):''}</div>`:''}
         <div style="font-size:18px;font-weight:600;line-height:1.5;">${safe(FC.flipped?card.back:card.front)}</div>
+        ${card.ai?`<span class="ai-badge" title="${t('ai.label_long')}">🤖 ${t('ai.badge')}</span>`:''}
         <div style="font-size:12px;color:var(--t3);">${FC.flipped?t('fc.flip_back'):t('fc.flip_reveal')}</div>
       </div>
       ${FC.flipped ? `
+      ${_typedResultHTML(card)}
       ${FC.confidence ? `<div style="text-align:center;margin-top:12px;font-size:12px;color:var(--t3);">${FC.confidence==='sure'?('💪 '+t('fc.felt_sure')):('🤔 '+t('fc.felt_unsure'))}</div>` : ''}
       ${_explainHTML(card)}
       <div style="text-align:center;font-size:12px;color:var(--t3);margin:14px 0 6px;">${t('fc.rate_prompt')}</div>
@@ -3537,6 +3705,11 @@ function renderFC(el) {
           </button>`).join('')}
       </div>` : `
       <div style="text-align:center;margin-top:16px;">
+        <form onsubmit="event.preventDefault();fcCheckTyped('${card.id}')" style="display:flex;gap:8px;max-width:420px;margin:0 auto 14px;">
+          <label for="fc-typed" class="sr-only">${t('fc.typed_label')}</label>
+          <input class="input" id="fc-typed" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t('fc.typed_ph')}" style="flex:1;">
+          <button class="btn btn-primary btn-sm" type="submit">${t('fc.typed_check')}</button>
+        </form>
         <div style="font-size:13px;color:var(--t2);font-weight:600;margin-bottom:8px;">${t('fc.confidence_q')}</div>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm" onclick="fcReveal('unsure')">🤔 ${t('fc.conf_unsure')}</button>
@@ -3608,23 +3781,8 @@ function rateCard(id, subj, rating) {
   const card = cards.find(c=>c.id===id) || cards[FC.idx];
   if (!card) return;
 
-  // SM-2-Adaption (rating: 0=Falsch, 1=Schwer, 2=Ok, 3=Leicht) — karten-individuelle Intervalle
-  let ease = card.ease || 2.5, reps = card.reps || 0, intv = card.interval || 0;
-  if (rating === 0)      { reps = 0; intv = 1; ease = Math.max(1.3, ease - 0.20); }
-  else if (rating === 1) { reps += 1; ease = Math.max(1.3, ease - 0.15); intv = intv > 0 ? Math.max(1, Math.round(intv * 1.2)) : 1; }
-  else if (rating === 2) { reps += 1; intv = reps === 1 ? 1 : reps === 2 ? 6 : Math.round(intv * ease); }
-  else                   { reps += 1; ease += 0.15; intv = reps === 1 ? 4 : Math.round((intv > 0 ? intv : 6) * ease * 1.3); }
-  intv = Math.max(1, Math.min(intv, 365)); // Kappung 1..365 Tage
-  card.ease = Math.round(ease * 100) / 100;
-  card.reps = reps;
-  card.interval = intv;
-  card.level = Math.max(0, Math.min(4, reps)); // grober Anzeige-Proxy (UI-Kompatibilität)
-  card.due = Date.now() + intv * 86400000;
-  // Lernplan: Prüfungs-Karten spätestens am Prüfungstag wieder fällig (bis dahin in Wiederholung halten)
-  if (card.examName && card.examDate) {
-    const examMs = new Date(card.examDate + 'T23:59:59').getTime();
-    if (examMs > Date.now() && card.due > examMs) card.due = examMs;
-  }
+  // SM-2-Adaption + Kappung auf den Prüfungstag: reine Logik in js/learning.js (getestet)
+  Object.assign(card, SBLearn.schedule(card, rating, Date.now()));
 
   D.correct = (D.correct||0) + (rating >= 2 ? 1 : 0);
   D.total = (D.total||0) + 1;
@@ -3639,8 +3797,9 @@ function rateCard(id, subj, rating) {
   // Kalibrierungs-Rückmeldung (Metakognition): Selbsteinschätzung vs. tatsächliches Ergebnis
   if (FC.confidence === 'sure' && rating === 0) toast(t('fc.calib_over'), 3500);
   else if (FC.confidence === 'unsure' && rating >= 2) toast(t('fc.calib_under'), 3500);
-  FC.flipped = false; FC.confidence = null;
+  FC.flipped = false; FC.confidence = null; FC.typed = null;
   renderFC(document.getElementById('content'));
+  document.getElementById('fc-typed')?.focus();
 }
 
 /** Findet eine Karte per ID (fachübergreifend). */
@@ -3759,6 +3918,116 @@ function deleteCardById(id) {
 }
 
 /**
+ * Liest ein JSON-Array von Karten aus einer KI-Antwort robust aus und bereinigt es.
+ * @param {string} raw
+ * @returns {Array<{front:string, back:string, topic:string|null, explain:string|null}>}
+ */
+function _parseAiCards(raw) {
+  let arr = [];
+  try { arr = JSON.parse(String(raw || '').match(/\[[\s\S]*\]/)?.[0] || '[]'); } catch { arr = []; }
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter(c => c && typeof c.front === 'string' && typeof c.back === 'string' && c.front.trim() && c.back.trim())
+    .slice(0, 60)
+    .map(c => ({
+      front: c.front.trim().slice(0, 500),
+      back: c.back.trim().slice(0, 500),
+      topic: typeof c.topic === 'string' && c.topic.trim() ? c.topic.trim().slice(0, 80) : null,
+      explain: typeof c.explain === 'string' && c.explain.trim() ? c.explain.trim().slice(0, 400) : null,
+    }));
+}
+
+/** Zwischenspeicher des Prüf-Dialogs (KI-Vorschläge, noch nicht gespeichert). */
+let _review = null;
+
+/**
+ * Prüfschritt für KI-Karten (Strategie-Review P1-4): Vorschläge werden NICHT direkt
+ * gespeichert. Das Kind sieht jede Karte, kann sie bearbeiten oder abwählen und
+ * übernimmt dann bewusst. Übernommene Karten werden mit js/learning.js auf Tage
+ * verteilt (höchstens SBLearn.NEW_PER_DAY neue Karten pro Tag, Review P1-9).
+ * @param {Array} cards  Ergebnis von _parseAiCards
+ * @param {{subj:string, topic:string|null, exam:{name:string,date:string}|null}} ctx
+ */
+function reviewAiCards(cards, ctx) {
+  _review = { cards, ctx };
+  document.getElementById('review-modal')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'review-modal';
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'review-title');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:var(--z-overlay,400);display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.addEventListener('keydown', e => { if (e.key === 'Escape') closeReview(); });
+  ov.innerHTML = `<div class="card" style="max-width:640px;width:100%;max-height:90vh;display:flex;flex-direction:column;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+      <h2 id="review-title" style="margin:0;font-size:18px;">🔍 ${t('review.title', cards.length)}</h2>
+      <button onclick="closeReview()" aria-label="${t('common.close')}" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--t2);">✕</button>
+    </div>
+    <p style="font-size:13px;color:var(--t2);margin:0 0 4px;">${t('review.hint')}</p>
+    <p class="ai-label" style="margin:0 0 10px;">${t('ai.label')}</p>
+    <div style="overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:10px;">
+      ${cards.map((c, i) => `
+        <fieldset class="review-item" style="border:1px solid var(--border);border-radius:var(--r-md);padding:10px;margin:0;">
+          <legend style="font-size:12px;color:var(--t3);padding:0 4px;">
+            <label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;">
+              <input type="checkbox" id="rv-on-${i}" checked> ${t('review.take', i + 1)}${c.topic ? ' · 📂 ' + safe(c.topic) : ''}
+            </label>
+          </legend>
+          <label class="sr-only" for="rv-f-${i}">${t('review.front')}</label>
+          <textarea class="input" id="rv-f-${i}" rows="2" style="font-size:13px;margin-bottom:6px;">${safe(c.front)}</textarea>
+          <label class="sr-only" for="rv-b-${i}">${t('review.back')}</label>
+          <textarea class="input" id="rv-b-${i}" rows="2" style="font-size:13px;">${safe(c.back)}</textarea>
+          ${c.explain ? `<div style="font-size:12px;color:var(--t3);margin-top:4px;">💡 ${safe(c.explain)}</div>` : ''}
+        </fieldset>`).join('')}
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap;">
+      <button class="btn btn-secondary" onclick="closeReview()">${t('review.discard')}</button>
+      <button class="btn btn-primary" onclick="acceptReview()">✓ ${t('review.accept')}</button>
+    </div>
+  </div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('textarea')?.focus();
+}
+
+function closeReview() {
+  _review = null;
+  document.getElementById('review-modal')?.remove();
+}
+
+/** Übernimmt die ausgewählten (ggf. bearbeiteten) Vorschläge und verteilt sie auf Tage. */
+function acceptReview() {
+  if (!_review) return;
+  const { cards, ctx } = _review;
+  const picked = [];
+  cards.forEach((c, i) => {
+    if (!document.getElementById('rv-on-' + i)?.checked) return;
+    const front = document.getElementById('rv-f-' + i)?.value.trim();
+    const back = document.getElementById('rv-b-' + i)?.value.trim();
+    if (front && back) picked.push({ ...c, front: front.slice(0, 500), back: back.slice(0, 500) });
+  });
+  if (!picked.length) { closeReview(); return toast(t('review.nothing')); }
+  const subj = ctx.subj;
+  const existing = D.cards[subj] || [];
+  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+  const newToday = Object.values(D.cards || {}).flat()
+    .filter(c => !c.reps && (c.due || 0) <= Date.now() && (c.createdAt || 0) >= startOfDay.getTime()).length;
+  const dues = SBLearn.spreadNewCards(picked.length, { examDate: ctx.exam?.date || null, alreadyNewToday: newToday });
+  const now = Date.now();
+  const added = picked.map((c, i) => ({
+    id: 'c' + now + '_' + i + '_' + Math.random().toString(36).slice(2, 8),
+    front: c.front, back: c.back, level: 0, due: dues[i],
+    topic: ctx.topic || c.topic || null,
+    examName: ctx.exam?.name || null, examDate: ctx.exam?.date || null,
+    explain: c.explain, ai: ctx.ai !== false, createdAt: now,
+  }));
+  D.cards = { ...D.cards, [subj]: [...existing, ...added] };
+  if (ctx.topic) FC.topic = ctx.topic;
+  save();
+  closeReview();
+  const later = dues.filter(d => d > 0).length;
+  toast(later ? t('review.saved_spread', added.length, added.length - later, later) : t('review.saved', added.length), 6000);
+  if (_page === 'flashcards') renderFC(document.getElementById('content'));
+}
+
+/**
  * Generiert Karteikarten aus einem Freitext via KI.
  * Parst das JSON-Array aus der KI-Antwort und fügt die Karten dem aktuellen Fach hinzu.
  * @async
@@ -3775,14 +4044,10 @@ async function genCards() {
     const sys = `Karteikarten-Ersteller für Klasse ${U.grade}. Antworte NUR mit JSON.`;
     const topicHint = userTopic ? '' : ' Ordne jede Karte einem kurzen Lernthema zu (Feld "topic").';
     const r = await ai([{role:'user',content:`${num} Karteikarten zu ${FC.subj} aus:\n${text.slice(0,2000)}.${topicHint} Ergänze je Karte eine kurze kindgerechte Begründung/Merkhilfe (Feld "explain", 1 Satz, WARUM die Antwort stimmt).\nNur JSON:[{"front":"Frage?","back":"Antwort","topic":"Thema","explain":"Begründung"}]`}], sys, 1600);
-    const parsed = JSON.parse(r.match(/\[[\s\S]*\]/)?.[0]||'[]');
-    if (!parsed.length) throw new Error('Kein gültiges JSON');
-    if (!D.cards[FC.subj]) D.cards[FC.subj] = [];
-    parsed.forEach(c=>{ if(c.front&&c.back) D.cards[FC.subj].push({id:'c'+Date.now()+Math.random(),front:c.front,back:c.back,level:0,due:0,topic:userTopic||(c.topic?String(c.topic).slice(0,80):null),examName:ex?.name||null,examDate:ex?.date||null,explain:c.explain?String(c.explain).slice(0,400):null}); });
-    if (userTopic) FC.topic = userTopic;
-    save(); toast(`🎉 ${parsed.length} Karten erstellt!`);
+    const parsed = _parseAiCards(r);
+    if (!parsed.length) throw new Error(t('review.none'));
     document.getElementById('gen-t').value='';
-    renderFC(document.getElementById('content'));
+    reviewAiCards(parsed, { subj: FC.subj, topic: userTopic, exam: ex });
   } catch(e) { toast(/key|schlüssel/i.test(e.message) ? '🔑 '+t('toast.need_key_long') : '❌ '+e.message, 7000); }
 }
 
@@ -3811,13 +4076,9 @@ async function genCardsFromImage(input) {
     const topicHint = userTopic ? '' : ' Ordne jede Karte einem kurzen Lernthema/Kapitel zu (Feld "topic").';
     const prompt = `Erstelle aus dieser Seite Karteikarten für das Fach ${FC.subj}: für JEDE erkennbare Aufgabe, jeden Begriff bzw. jedes Frage-Antwort-/Vokabel-Paar genau EINE Karte. Erfasse ALLE, lass nichts aus, fasse nichts zusammen.${topicHint} Vorderseite = Aufgabe/Frage, Rückseite = Lösung/Antwort. Ergänze je Karte eine kurze kindgerechte Begründung/Merkhilfe (Feld "explain", 1 Satz, WARUM die Antwort stimmt). Antworte NUR mit einem JSON-Array: [{"front":"...","back":"...","topic":"Thema","explain":"Begründung"}]`;
     const r = await ai([{role:'user',content:prompt}], sys, 2000, false, { mime: isPdf?'application/pdf':file.type, data: b64 });
-    const parsed = JSON.parse(r.match(/\[[\s\S]*\]/)?.[0]||'[]');
-    if (!parsed.length) throw new Error('Keine Karten erkannt — anderes Foto versuchen');
-    if (!D.cards[FC.subj]) D.cards[FC.subj] = [];
-    let n=0; parsed.forEach(c=>{ if(c.front&&c.back){ D.cards[FC.subj].push({id:'c'+Date.now()+Math.random(),front:c.front,back:c.back,level:0,due:0,topic:userTopic||(c.topic?String(c.topic).slice(0,80):null),examName:ex?.name||null,examDate:ex?.date||null,explain:c.explain?String(c.explain).slice(0,400):null}); n++; } });
-    if (userTopic) FC.topic = userTopic;
-    save(); toast(`🎉 ${n} Karten aus Datei erstellt!`);
-    renderFC(document.getElementById('content'));
+    const parsed = _parseAiCards(r);
+    if (!parsed.length) throw new Error(t('review.none_photo'));
+    reviewAiCards(parsed, { subj: FC.subj, topic: userTopic, exam: ex });
   } catch(e) { toast(/key|schlüssel/i.test(e.message) ? '🔑 '+t('toast.need_key_long') : '❌ '+e.message, 7000); }
   finally { if (input) input.value=''; }
 }
@@ -3850,6 +4111,7 @@ function tutor(el) {
         <button class="btn btn-primary" onclick="sendMsg()">${t('tutor.send')}</button>
       </div>
       <p style="font-size:11px;color:var(--t3);margin-top:8px;text-align:center;">${hasActiveKey()?`✓ ${PROVIDERS[AI.provider]?.emoji||''} ${PROVIDERS[AI.provider]?.name||AI.provider} aktiv`:t('tutor.no_key')}</p>
+      <p class="ai-disclaimer" role="note">🤖 ${t('tutor.disclaimer')}</p>
     </div>`;
 }
 
@@ -3875,11 +4137,12 @@ async function sendMsg() {
 
   try {
     const sys = buildTutorPrompt(tutorSubj, U.grade, getCurrentLang());
-    const history = tutorMsgs.slice(-6).map(m=>({role:m.role,content:m.content.slice(0,400)}));
-    const answer = await ai(history, sys, 400, false);
+    // Verlauf: die letzten 10 Nachrichten, je bis 1500 Zeichen (vorher 6 × 400 — Aufgaben wurden abgeschnitten)
+    const history = tutorMsgs.slice(-10).map(m=>({role:m.role,content:m.content.slice(0,1500)}));
+    const answer = await ai(history, sys, 600, false, null, 'tutor');
     document.getElementById('typing')?.remove();
     tutorMsgs.push({role:'assistant',content:answer});
-    msgs.innerHTML += `<div style="background:var(--bg-2);padding:12px 16px;border-radius:var(--r-md);max-width:85%;font-size:14px;line-height:1.6;">${safeHTML(answer.replace(/\n/g,'<br>'))}</div>`;
+    msgs.innerHTML += `<div style="background:var(--bg-2);padding:12px 16px;border-radius:var(--r-md);max-width:85%;font-size:14px;line-height:1.6;">${safeHTML(answer.replace(/\n/g,'<br>'))}<div class="ai-label" aria-label="${t('ai.label_long')}">${t('ai.label')}</div></div>`;
     D.xp = (D.xp||0) + CFG.XP.TUTOR; recordSession(tutorSubj, 'tutor', null, CFG.XP.TUTOR); save(); updateXP();
   } catch(e) {
     document.getElementById('typing')?.remove();
@@ -3923,7 +4186,7 @@ const FALLBACK_QS = {
   ],
   'Englisch': [
     {q:'Past tense of "go"?',                          opts:['goed','gone','went','going'],                            correct:2},
-    {q:'What means "Haus" in English?',                opts:['Horse','House','Mouse','Mouse'],                         correct:1},
+    {q:'What means "Haus" in English?',                opts:['Horse','House','Mouse','Garden'],                        correct:1},
     {q:'Plural of "child"?',                           opts:['childs','childes','children','child'],                   correct:2},
     {q:'"She ___ to school every day."',               opts:['go','goes','gone','going'],                              correct:1},
     {q:'What does "therefore" mean?',                  opts:['jedoch','außerdem','deshalb','trotzdem'],                correct:2},
@@ -3931,7 +4194,7 @@ const FALLBACK_QS = {
   'Biologie': [
     {q:'Welches Organ pumpt Blut durch den Körper?',   opts:['Lunge','Leber','Niere','Herz'],                         correct:3},
     {q:'Was ist die Grundeinheit des Lebens?',         opts:['Organ','Zelle','Atom','Gewebe'],                        correct:1},
-    {q:'Welcher Prozess wandelt Licht in Energie um?', opts:['Atmung','Gärung','Fotosynthese','Verdauung'],            correct:2},
+    {q:'Bei welchem Prozess wird Lichtenergie in chemische Energie umgewandelt?', opts:['Zellatmung','Gärung','Fotosynthese','Verdauung'], correct:2},
     {q:'Was enthält der Zellkern?',                    opts:['Mitochondrien','DNA','Ribosomen','Chloroplasten'],       correct:1},
     {q:'Wie heißt die Erbsubstanz?',                   opts:['RNA','ATP','DNA','ADP'],                                 correct:2},
   ],
@@ -3939,7 +4202,7 @@ const FALLBACK_QS = {
     {q:'Chemisches Symbol für Wasser?',                opts:['H₂O','CO₂','NaCl','O₂'],                                correct:0},
     {q:'Wie viele Elektronen hat Kohlenstoff?',        opts:['4','6','8','12'],                                        correct:1},
     {q:'Was ist ein Atom?',                            opts:['Kleinste Einheit eines Elements','Verbindung zweier Elemente','Ein Molekül','Eine Verbindung'], correct:0},
-    {q:'Was entsteht bei einer Verbrennung immer?',    opts:['Sauerstoff','Wasser','Kohlendioxid','Stickstoff'],       correct:2},
+    {q:'Was braucht eine Verbrennung neben Brennstoff und Zündtemperatur?', opts:['Stickstoff','Sauerstoff','Kohlendioxid','Wasser'], correct:1},
     {q:'Wie heißt die negative Ladung im Atom?',       opts:['Proton','Neutron','Elektron','Meson'],                   correct:2},
   ],
   'Physik': [
@@ -3959,7 +4222,7 @@ const FALLBACK_QS = {
   'Geografie': [
     {q:'Hauptstadt von Frankreich?',                   opts:['Lyon','Marseille','Paris','Nizza'],                      correct:2},
     {q:'Welcher Fluss fließt durch Berlin?',           opts:['Elbe','Rhein','Main','Spree'],                           correct:3},
-    {q:'Welcher Kontinent ist am größten?',            opts:['Afrika','Amerika','Europa','Asien'],                     correct:3},
+    {q:'Welcher Kontinent ist flächenmäßig am größten?', opts:['Afrika','Nordamerika','Europa','Asien'],               correct:3},
     {q:'Wie viele Bundesländer hat Deutschland?',      opts:['14','15','16','17'],                                     correct:2},
   ],
   'Informatik': [
@@ -3972,7 +4235,7 @@ const FALLBACK_QS = {
     {q:'Was hilft beim Lernen am meisten?',            opts:['Ohne Pause lernen','Wiederholung und Pausen','Nur lesen','Alles auf einmal'], correct:1},
     {q:'Was verbessert das Gedächtnis?',               opts:['Wenig Schlaf','Viel Koffein','Bewegung und Schlaf','Multitasking'],           correct:2},
     {q:'Was ist aktives Erinnern?',                    opts:['Lesen','Abschreiben','Selbst abrufen ohne Vorlage','Markieren'],              correct:2},
-    {q:'Wie lange sollte eine Lerneinheit sein?',      opts:['10 Min','25–50 Min','3 Stunden','8 Stunden'],                               correct:1},
+    {q:'Was hilft laut Lernforschung am besten gegen Vergessen?', opts:['Einmal lange lernen','Verteilt wiederholen','Nur markieren','Abschreiben'], correct:1},
   ],
 };
 
@@ -4026,11 +4289,14 @@ async function startExam() {
   let qs = [];
   if (hasActiveKey()) {
     try {
-      const { sys, user: userMsg } = buildExamPrompt(subj, U.grade, getCurrentLang(), num);
+      const { sys, user: baseMsg } = buildExamPrompt(subj, U.grade, getCurrentLang(), num);
+      // Stoffbezug (Review P1-7): eigene Karten des Fachs als Grundlage, falls vorhanden
+      const own = (D.cards[subj] || []).slice(-40).map(c => `- ${c.front} → ${c.back}`).join('\n').slice(0, 4000);
+      const userMsg = own ? `${baseMsg}\nStütze die Fragen auf diesen Lernstoff des Schülers:\n${own}` : baseMsg;
       const r = await ai([{role:'user', content: userMsg}], sys, 2000);
       qs = JSON.parse(r.match(/\[[\s\S]*\]/)?.[0]||'[]')
-        .filter(q => q.q && q.opts?.length === 4)
-        .map(q => ({ ...q, correct: parseInt(q.correct, 10) || 0 })); // normalize to number
+        .filter(q => typeof q.q === 'string' && Array.isArray(q.opts) && q.opts.length === 4 && new Set(q.opts).size === 4)
+        .map(q => ({ q: q.q, opts: q.opts.map(String), correct: Math.min(3, Math.max(0, parseInt(q.correct, 10) || 0)), why: typeof q.why === 'string' ? q.why.slice(0, 400) : '', ai: true }));
     } catch(e) { toast('❌ '+e.message); }
   }
 
@@ -4040,7 +4306,7 @@ async function startExam() {
     qs = [...bank].sort(() => Math.random() - .5).slice(0, Math.min(num, bank.length));
   }
 
-  EX = { active:true, qs, idx:0, score:0, subj, answered:false };
+  EX = { active:true, qs, idx:0, score:0, subj, answered:false, picked:null, wrong:[] };
   try {
     renderExam(el);
   } catch(e) {
@@ -4053,48 +4319,65 @@ function renderExam(el) {
   if (EX.idx >= EX.qs.length) { endExam(el); return; }
   const q = EX.qs[EX.idx];
   const pct = Math.round((EX.idx)/EX.qs.length*100);
+  const done = EX.picked != null;
   el.innerHTML = `
     <div class="page-header"><h1>📝 ${safe(EX.subj)} — ${t('exam.question')} ${EX.idx+1}/${EX.qs.length}</h1></div>
     <div style="max-width:600px;margin:0 auto;">
       <div class="progress" style="margin-bottom:20px;"><div class="progress-bar" style="width:${pct}%"></div></div>
       <div class="card" style="margin-bottom:16px;">
         <p style="font-size:17px;font-weight:600;line-height:1.5;" id="q-text">${safe(q.q)}</p>
+        ${q.ai ? `<div class="ai-label">${t('ai.label')}</div>` : ''}
       </div>
       <div style="display:flex;flex-direction:column;gap:10px;" id="opts">
-        ${q.opts.map((o,i)=>`
-          <button class="btn btn-secondary" onclick="answerQ(${i})" style="text-align:left;justify-content:flex-start;padding:14px 18px;">
+        ${q.opts.map((o,i)=>{
+          let style = '';
+          let mark = '';
+          if (done && i === q.correct) { style = 'background:#d1fae5;border-color:#10b981;'; mark = ` <span aria-hidden="true">✓</span><span class="sr-only">(${t('test.correct')})</span>`; }
+          else if (done && i === EX.picked) { style = 'background:#fee2e2;border-color:#ef4444;'; mark = ` <span aria-hidden="true">✗</span><span class="sr-only">(${t('test.wrong')})</span>`; }
+          return `
+          <button class="btn btn-secondary" onclick="answerQ(${i})" ${done?'disabled':''} style="text-align:left;justify-content:flex-start;padding:14px 18px;${style}">
             <span style="width:24px;height:24px;border-radius:50%;background:var(--border);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;">${['A','B','C','D'][i]}</span>
-            ${safe(o)}
-          </button>`).join('')}
+            ${safe(o)}${mark}
+          </button>`;}).join('')}
       </div>
+      ${done ? `<div class="card" role="status" style="margin-top:16px;">
+        <div style="font-weight:700;color:${EX.picked===q.correct?'var(--success)':'var(--danger)'};">${EX.picked===q.correct?('✅ '+t('test.correct')):('❌ '+t('test.wrong'))}</div>
+        ${EX.picked!==q.correct?`<div style="font-size:13px;color:var(--t2);margin-top:6px;">${t('test.correct_was')} <b>${safe(q.opts[q.correct])}</b></div>`:''}
+        ${q.why?`<div style="font-size:13px;color:var(--t2);margin-top:6px;">💡 ${safe(q.why)}</div>`:''}
+        <button class="btn btn-primary" id="ex-next" onclick="nextQ()" style="margin-top:12px;">${EX.idx+1<EX.qs.length?t('test.next')+' →':t('exam.finish')}</button>
+      </div>` : ''}
     </div>`;
+  if (done) document.getElementById('ex-next')?.focus();
 }
 
 /**
- * Verarbeitet die Antwort auf eine Prüfungsfrage.
- * Markiert richtige Antwort grün, falsche rot. Nach 1,2s nächste Frage.
+ * Verarbeitet die Antwort auf eine Prüfungsfrage. Kein automatisches Weiterspringen
+ * mehr (Review P1-7): Das Kind sieht die richtige Antwort und die Begründung und
+ * geht selbst weiter. Falsch beantwortete Fragen werden für die Auswertung gemerkt.
  * @param {number} i — Index der gewählten Option (0–3)
  */
 function answerQ(i) {
   if (EX.answered) return; // Doppelklick-Schutz
   EX.answered = true;
-
   const q = EX.qs[EX.idx];
-  const correct = i === q.correct;
-  if (correct) EX.score++;
+  EX.picked = i;
+  if (i === q.correct) EX.score++;
+  else EX.wrong = [...EX.wrong, q];
+  renderExam(document.getElementById('content'));
+}
 
-  const btns = document.querySelectorAll('#opts button');
-  btns.forEach((b,j) => {
-    b.disabled = true;
-    if (j === q.correct) { b.style.background = '#d1fae5'; b.style.borderColor = '#10b981'; }
-    if (j === i && !correct) { b.style.background = '#fee2e2'; b.style.borderColor = '#ef4444'; }
-  });
+function nextQ() {
+  EX.idx++;
+  EX.picked = null;
+  EX.answered = false; // Guard zurücksetzen für nächste Frage
+  renderExam(document.getElementById('content'));
+}
 
-  setTimeout(() => {
-    EX.idx++;
-    EX.answered = false; // Guard zurücksetzen für nächste Frage
-    renderExam(document.getElementById('content'));
-  }, 1200);
+/** Übernimmt falsch beantwortete Prüfungsfragen als Karteikarten (über den Prüfschritt). */
+function wrongToCards() {
+  const cards = (EX.wrong || []).map(q => ({ front: q.q, back: q.opts[q.correct], topic: null, explain: q.why || null }));
+  if (!cards.length) return;
+  reviewAiCards(cards, { subj: EX.subj, topic: null, exam: null, ai: EX.wrong.some(q => q.ai) });
 }
 
 function endExam(el) {
@@ -4113,6 +4396,11 @@ function endExam(el) {
       <div style="font-size:48px;font-weight:800;color:var(--pri);margin:16px 0;">${pct}%</div>
       <p style="color:var(--t2);">${t('exam.correct_of', EX.score, EX.qs.length)}</p>
       <div class="progress" style="margin:20px 0;height:10px;"><div class="progress-bar" style="width:${pct}%;background:${pct>=70?'var(--acc-green)':pct>=50?'var(--acc-yellow)':'var(--acc-red)'}"></div></div>
+      ${EX.wrong.length ? `<div class="card" style="text-align:left;margin-top:20px;">
+        <div style="font-weight:700;margin-bottom:8px;">${t('exam.review_wrong', EX.wrong.length)}</div>
+        ${EX.wrong.map(q=>`<div style="font-size:13px;padding:6px 0;border-bottom:1px solid var(--border);">${safe(q.q)}<br><span style="color:var(--success);">✓ ${safe(q.opts[q.correct])}</span></div>`).join('')}
+        <button class="btn btn-secondary btn-sm" style="margin-top:10px;" onclick="wrongToCards()">🃏 ${t('exam.wrong_to_cards')}</button>
+      </div>` : ''}
       <div style="display:flex;gap:10px;justify-content:center;margin-top:24px;">
         <button class="btn btn-primary" onclick="goPage('exam')">${t('exam.retry')}</button>
         <button class="btn btn-secondary" onclick="goPage('dashboard')">${t('nav.dashboard')}</button>
@@ -4328,7 +4616,7 @@ async function parentDash(el) {
     for (const subj in cards) {
       for (const cd of (cards[subj] || [])) {
         total++;
-        if ((cd.reps || 0) >= 3) mastered++;
+        if (_isMastered(cd)) mastered++;
         if (cd.topic) topicCount[cd.topic] = (topicCount[cd.topic] || 0) + 1;
         if (cd.examName && cd.examDate) { const k = cd.examName + '|' + cd.examDate; examMap[k] = (examMap[k] || 0) + 1; }
       }
@@ -4447,12 +4735,17 @@ async function parentDash(el) {
     </details>`}`;
 
   // Chart mit echten Daten — lazy, da im eingeklappten <details> (Canvas sonst 0px breit)
-  if (children.length && typeof Chart !== 'undefined') {
+  if (children.length) {
     let drawn = false;
-    const draw = () => {
-      if (drawn) return;
+    let loading = false;
+    const draw = async () => {
+      if (drawn || loading) return;
       const ctx = document.getElementById('weekly-chart');
       if (!ctx || !ctx.offsetParent) return; // erst wenn sichtbar
+      loading = true;
+      const ok = await loadVendor('chart');
+      loading = false;
+      if (!ok || drawn || !ctx.isConnected) return;
       drawn = true;
       const today = new Date();
       const lang = (getCurrentLang && getCurrentLang()) || 'de';
@@ -4563,7 +4856,7 @@ function childrenPage(el) {
                 <div style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--pri),var(--sec));display:flex;align-items:center;justify-content:center;color:white;font-weight:700;font-size:18px;">${(c.name||'K')[0]}</div>
                 <div>
                   <div style="font-weight:700;">${safe(c.name)}</div>
-                  <div style="font-size:12px;color:var(--t3);">Klasse ${c.grade} · ${cLang.flag} ${cLang.name} · PIN: ${c.pin?'••••':'<span style="color:var(--warning)">fehlt</span>'}</div>
+                  <div style="font-size:12px;color:var(--t3);">Klasse ${c.grade} · ${cLang.flag} ${cLang.name} · PIN: ${(c.has_pin || c.pin)?'••••':'<span style="color:var(--warning)">fehlt</span>'}</div>
                 </div>
               </div>
               <button class="btn btn-danger btn-sm" onclick="removeChild('${c.id}')" aria-label="Kind entfernen">✕</button>
@@ -4682,13 +4975,14 @@ async function addChildWithPin() {
   if (!/[A-Za-z]/.test(pin)) return toast('❌ PIN muss mind. einen Buchstaben enthalten!');
   if (!/[0-9]/.test(pin))    return toast('❌ PIN muss mind. eine Zahl enthalten!');
 
-  const child = { id: 'ch' + Date.now(), name, grade, pin, language: lang,
+  // Die PIN wird nicht lokal gespeichert (nur has_pin) — sie gehört nur in die DB (gehasht, Migration 007).
+  const child = { id: 'ch' + Date.now(), name, grade, has_pin: true, language: lang,
     school_id: schoolId, school_name: schoolName, class_name: className, email };
 
   // In Neon speichern
   if (sb) {
     const insertData = {
-      parent_id: U.id, name, grade: Number(grade), pin,
+      parent_id: U.id, name, grade: Number(grade),
       language: lang,
     };
     if (schoolId)   insertData.school_id  = schoolId;
@@ -4699,11 +4993,19 @@ async function addChildWithPin() {
     // ID aus der DB holen
     const { data } = await sb.from('children').select('id').eq('parent_id', U.id).eq('name', name).single();
     if (data) child.id = data.id;
+    const pinErr = await _setChildPin(child.id, pin);
+    if (pinErr) {
+      // Ohne gültige PIN kann sich das Kind nicht anmelden — angelegte Zeile zurücknehmen
+      const { error: delErr } = await sb.from('children').delete().eq('id', child.id);
+      if (delErr) reportError('Kind zurücknehmen', delErr);
+      toast('❌ ' + pinErr, 7000);
+      return;
+    }
   }
 
   U.children = [...(U.children||[]), child];
   save();
-  toast(`✅ ${name} hinzugefügt! PIN: ${pin}`);
+  toast(`✅ ${name} hinzugefügt! Bitte die PIN dem Kind sicher mitteilen.`);
   document.getElementById('c-name').value='';
   document.getElementById('c-pin').value='';
   if (document.getElementById('c-school-q'))  document.getElementById('c-school-q').value='';
@@ -4824,17 +5126,36 @@ async function addCustomSubject(childId) {
   childrenPage(document.getElementById('content'));
 }
 
+/**
+ * Setzt die Kind-PIN serverseitig. Ab Migration 007 über set_child_pin (bcrypt-Hash,
+ * beendet alte Kind-Sitzungen); auf einer DB vor 007 Rückfall auf die Spalte children.pin.
+ * @returns {Promise<string|null>} Fehlermeldung oder null
+ */
+async function _setChildPin(childId, pin) {
+  const { data, error } = await sb.rpc('set_child_pin', { p_child_id: childId, p_pin: pin });
+  if (!error) {
+    if (data && data.ok === false) return data.error === 'pin_policy' ? t('err.pin_policy') : data.error === 'pin_taken' ? t('err.pin_taken') : t('err.pin_save');
+    return null;
+  }
+  // Funktion unbekannt (DB noch vor Migration 007) → bisheriger Weg
+  if (error.code === 'PGRST202' || /set_child_pin|not find the function/i.test(error.message || '')) {
+    const { error: e2 } = await sb.from('children').update({ pin }).eq('id', childId).eq('parent_id', U.id);
+    return e2 ? e2.message : null;
+  }
+  return error.message || t('err.pin_save');
+}
+
 async function updatePin(childId) {
   const pin = document.getElementById('pin-' + childId)?.value.trim();
   if (pin.length < 8)        return toast('❌ PIN muss mind. 8 Zeichen haben!');
   if (!/[A-Za-z]/.test(pin)) return toast('❌ PIN muss mind. einen Buchstaben enthalten!');
   if (!/[0-9]/.test(pin))    return toast('❌ PIN muss mind. eine Zahl enthalten!');
 
-  U.children = (U.children||[]).map(c => c.id === childId ? {...c, pin} : c);
-
   if (sb) {
-    await sb.from('children').update({ pin }).eq('id', childId).eq('parent_id', U.id);
+    const pinErr = await _setChildPin(childId, pin);
+    if (pinErr) return toast('❌ ' + pinErr, 7000);
   }
+  U.children = (U.children||[]).map(c => { if (c.id !== childId) return c; const { pin: _old, ...rest } = c; return { ...rest, has_pin: true }; });
   save();
   toast('✅ PIN aktualisiert!');
   childrenPage(document.getElementById('content'));
@@ -4866,31 +5187,17 @@ function teacherDash(el) {
 // PAGE: ABO
 // ═══════════════════════════════════════════════════════════════════════════
 function subscription(el) {
-  const plans = [
-    {id:'free',name:'🌱 Starter',price:'0€',period:'kostenlos',features:['1 Schüler','Grundfunktionen','10 KI-Karten/Monat'],popular:false},
-    {id:'family_plus',name:'👨‍👩‍👧 Family Plus',price:'9,99€',period:'/ Monat',features:['Bis 3 Kinder','Eltern-Dashboard','100 KI-Karten','Wochenberichte'],popular:true},
-    {id:'family_pro',name:'🚀 Family Pro',price:'14,99€',period:'/ Monat',features:['Bis 6 Kinder','Alle Features','Unbegrenzte KI-Karten','Priority Support'],popular:false},
-    {id:'teacher',name:'👩‍🏫 Teacher',price:'6,99€',period:'/ Monat',features:['30 Schüler','Klassen-Dashboard','Materialien hochladen'],popular:false},
-  ];
+  // Ehrliche Darstellung (Strategie-Review P0-5): keine Tarif-Attrappen ohne Kaufmöglichkeit.
   el.innerHTML = `
-    <div class="page-header"><h1>💎 Abo & Preise</h1><p>Dein aktuelles Abo: <strong>${U.subscription||'free'}</strong></p></div>
-    <div class="grid-2">
-      ${plans.map(p=>`
-        <div class="card" style="${p.popular?'border-color:var(--pri);':''}position:relative;">
-          ${p.popular?'<div style="position:absolute;top:-12px;left:24px;background:var(--pri);color:white;padding:4px 14px;border-radius:99px;font-size:11px;font-weight:700;">⭐ Beliebt</div>':''}
-          <div style="font-size:17px;font-weight:700;margin-bottom:8px;">${p.name}</div>
-          <div style="font-size:32px;font-weight:800;color:var(--t1);">${p.price} <span style="font-size:14px;font-weight:500;color:var(--t3);">${p.period}</span></div>
-          <div style="margin:16px 0;display:flex;flex-direction:column;gap:8px;">
-            ${p.features.map(f=>`<div style="display:flex;gap:8px;font-size:13px;color:var(--t2);"><span style="color:var(--acc-green);font-weight:700;">✓</span>${f}</div>`).join('')}
-          </div>
-          <button class="btn ${p.popular?'btn-primary':'btn-secondary'} btn-full" onclick="toast('Zahlungsintegration kommt in Phase 3!')">
-            ${U.subscription===p.id ? '✓ Aktueller Plan' : 'Wählen'}
-          </button>
-        </div>`).join('')}
-    </div>
-    <div class="card" style="margin-top:20px;text-align:center;">
-      <p style="color:var(--t2);font-size:13px;">Zahlung per <strong>Kreditkarte</strong>, <strong>PayPal</strong>, <strong>Apple Pay</strong> und <strong>Google Pay</strong> — jederzeit kündbar.</p>
-      <p style="color:var(--t3);font-size:12px;margin-top:8px;">Zahlungsabwicklung kommt in Phase 3 (Stripe-Integration)</p>
+    <div class="page-header"><h1>💎 ${t('sub.title')}</h1><p>${t('sub.subtitle')}</p></div>
+    <div class="card" style="max-width:560px;">
+      <div style="font-size:17px;font-weight:700;margin-bottom:8px;">🌱 ${t('sub.plan')}</div>
+      <div style="font-size:32px;font-weight:800;color:var(--t1);">0 € <span style="font-size:14px;font-weight:500;color:var(--t3);">${t('sub.per_month')}</span></div>
+      <ul style="margin:16px 0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--t2);">
+        <li>${t('sub.f1')}</li><li>${t('sub.f2')}</li><li>${t('sub.f3')}</li>
+      </ul>
+      <p style="font-size:12px;color:var(--t3);">${t('sub.note')}</p>
+      <p style="font-size:12px;margin-top:8px;"><a href="/nutzungsbedingungen.html" target="_blank" rel="noopener" style="color:var(--pri);">${t('legal.terms')}</a> · <a href="/datenschutz.html" target="_blank" rel="noopener" style="color:var(--pri);">${t('legal.privacy')}</a> · <a href="/impressum.html" target="_blank" rel="noopener" style="color:var(--pri);">${t('legal.imprint')}</a></p>
     </div>`;
 }
 
@@ -5013,8 +5320,66 @@ function settings(el) {
         <div class="card-header"><div class="card-title" style="color:var(--danger);">${t('settings.danger')}</div></div>
         <p style="font-size:13px;color:var(--t2);margin-bottom:12px;">${t('settings.reset_note')}</p>
         <button class="btn btn-danger btn-sm" onclick="resetData()">${t('settings.reset_btn')}</button>
+        <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+        <p style="font-size:13px;color:var(--t2);margin-bottom:12px;">${t('acct.delete_note')}</p>
+        <button class="btn btn-danger btn-sm" onclick="deleteAccount()">${t('acct.delete_btn')}</button>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-title">${t('acct.data_title')}</div></div>
+        <p style="font-size:13px;color:var(--t2);margin-bottom:12px;">${t('acct.export_note')}</p>
+        <button class="btn btn-secondary btn-sm" onclick="exportMyData()">${t('acct.export_btn')}</button>
+        <p style="font-size:13px;margin-top:14px;display:flex;gap:14px;flex-wrap:wrap;">
+          <a href="/datenschutz.html" target="_blank" rel="noopener">${t('legal.privacy')}</a>
+          <a href="/impressum.html" target="_blank" rel="noopener">${t('legal.imprint')}</a>
+          <a href="/nutzungsbedingungen.html" target="_blank" rel="noopener">${t('legal.terms')}</a>
+        </p>
       </div>
     </div>`;
+}
+
+/** Art. 15/20 DSGVO: alle lokal vorhandenen Lerndaten als JSON herunterladen (ohne Schlüssel/PINs). */
+function exportMyData() {
+  const data = {
+    exportiert_am: new Date().toISOString(),
+    app: 'StudyBuddy',
+    konto: { name: U?.full_name || '', email: U?.email || '', rolle: U?.role || '' },
+    karten: Object.values(D.cards || {}).flat(),
+    aufgaben: D.tasks || [],
+    pruefungen: D.exams || [],
+    lerneinheiten: D.sessions || [],
+    statistik: { xp: D.xp || 0, streak: D.streak || 0, richtig: D.correct || 0, gesamt: D.total || 0 },
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'studybuddy-daten-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Art. 17 DSGVO: Konto samt Kindern und allen Lerndaten endgültig löschen (Migration 008). */
+async function deleteAccount() {
+  if (!sb || U?.isChild) return;
+  const typed = prompt(t('acct.delete_confirm'));
+  if (typed === null) return;
+  if (typed.trim().toUpperCase() !== 'LÖSCHEN') { toast(t('acct.delete_mismatch'), 4000); return; }
+  try {
+    const { data, error } = await sb.rpc('delete_my_account', { p_confirm: 'LÖSCHEN' });
+    if (error) throw error;
+    if (!data?.ok) throw new Error(data?.error || 'unbekannt');
+  } catch (e) {
+    const missing = e?.code === 'PGRST202' || /delete_my_account/.test(e?.message || '');
+    reportError('Konto löschen', e);
+    toast(missing ? t('acct.delete_unavailable') : t('acct.delete_failed'), 6000);
+    return;
+  }
+  _sessionLost = true;
+  _stopSessionWatch();
+  try { await sb.auth.signOut(); } catch { /* Konto existiert nicht mehr */ }
+  localStorage.clear();
+  sessionStorage.clear();
+  alert(t('acct.deleted'));
+  window.location.href = '/';
 }
 
 function saveProfile() {
@@ -5164,27 +5529,24 @@ async function saveProviderKey(providerKey) {
   }
 
   // ── Key speichern (nur nach erfolgreichem Test) ──────────────────────────
-  AI[providerKey] = key;
+  // Nur im Backend (api_keys); lokal bleibt allein die Anbieter-Wahl (P1-19).
   AI.provider = providerKey;
   await saveAIKeys();
 
-  // Authentifizierte Nutzer: Key zusätzlich in der Neon-DB speichern (sicherer)
   if (sb && !U?.isChild) {
     try {
-      await sb.from('api_keys').upsert(
+      const { error } = await sb.from('api_keys').upsert(
         { user_id: U.id, provider: providerKey, api_key: key, saved_at: new Date().toISOString() },
         { onConflict: 'user_id,provider' }
       );
-      // In-Memory-Key leeren — Key liegt jetzt sicher im Backend.
-      // localStorage-Eintrag MIT Key bleibt erhalten: Kinder erben ihn vom Eltern-Account.
-      AI[providerKey] = ''; // Browser hält Key nicht mehr im RAM
+      if (error) throw error;
+      AI[providerKey] = ''; // Browser hält Key nicht im RAM
       AI._hasDbKey = true;
       if (!AI._configured) AI._configured = [];
       if (!AI._configured.includes(providerKey)) AI._configured.push(providerKey);
-      // KEIN zweites saveAIKeys() — der erste Aufruf (mit dem echten Key) bleibt in localStorage
       toast(`✅ ${prov.emoji} ${prov.name} verbunden & sicher im Backend gespeichert!`);
     } catch(e) {
-      toast(`✅ ${prov.emoji} ${prov.name} verbunden & lokal gespeichert!`);
+      reportError('KI-Key speichern', e, { toast: `❌ ${prov.name}: Key konnte nicht gespeichert werden — bitte erneut versuchen.` });
     }
   } else {
     toast(`✅ ${prov.emoji} ${prov.name} verbunden!`);
@@ -5466,11 +5828,28 @@ const _toastThrottle = {}; // ctx → Zeitstempel des letzten Toasts
  * @param {{level?:'error'|'warning', toast?:boolean|string}} [opt]
  *        toast:true → Log-Zeile als Toast; toast:'…' → eigener, nutzerfreundlicher Text
  */
+// Fehler zusätzlich an den Betreiber (Netlify-Log, P0-12): je Kontext höchstens 1×/5 min,
+// höchstens 20 pro Seitenaufruf, offline nicht. Kein Nutzerbezug; der Server maskiert
+// E-Mails, Tokens und lange Zahlen zusätzlich.
+const _remoteErr = { last: {}, count: 0 };
+function _sendClientError(ctx, e, level) {
+  try {
+    if (!navigator.onLine || _remoteErr.count >= 20) return;
+    const now = Date.now();
+    if (now - (_remoteErr.last[ctx] || 0) < 300000) return;
+    _remoteErr.last[ctx] = now;
+    _remoteErr.count++;
+    const body = JSON.stringify({ ctx, msg: _errMsg(e).slice(0, 300), level, v: document.getElementById('sb-version')?.textContent || '', path: location.pathname });
+    fetch('/.netlify/functions/client-error', { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+  } catch { /* Melden darf nie selbst einen Fehler auslösen */ }
+}
+
 function reportError(ctx, e, opt = {}) {
   const level = opt.level === 'warning' ? 'warning' : 'error';
   const line = `${level === 'error' ? '❌' : '⚠️'} ${ctx}: ${_errMsg(e)}`;
   try { (level === 'error' ? console.error : console.warn)(`[${ctx}]`, e); } catch {}
   try { appLog(line); } catch {}
+  _sendClientError(ctx, e, level);
   if (opt.toast) {
     const now = Date.now();
     if (now - (_toastThrottle[ctx] || 0) > 60000) {

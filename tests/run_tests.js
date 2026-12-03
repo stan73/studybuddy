@@ -169,9 +169,10 @@ test('T4.12', 'Alle 9 Fachbereiche in FALLBACK_QS', () => {
 console.log('\nT5 — Karteikarten');
 test('T5.1', 'FC-State definiert', () => has('let FC ='));
 test('T5.2', 'Spaced-Repetition SR_DAYS konfiguriert', () => has('SR_DAYS'));
-test('T5.3', 'rateCard: adaptive SR (SM-2: ease/reps/interval)', () => {
+// Seit 2026-12 liegt die SM-2-Logik in js/learning.js (echte Tests: tests/unit/learning.test.mjs).
+test('T5.3', 'rateCard: adaptive SR über SBLearn.schedule (js/learning.js)', () => {
   const fn = js.match(/function rateCard[\s\S]*?(?=\nfunction manualAddCard)/)?.[0] || '';
-  return fn.includes('ease') && fn.includes('reps') && fn.includes('card.interval') ? true : 'SM-2-Logik fehlt';
+  return fn.includes('SBLearn.schedule(') && hasHtml('src="js/learning.js"') ? true : 'SM-2-Logik fehlt';
 });
 test('T5.4', 'manualAddCard: Validierung beider Felder', () => {
   const fn = js.match(/function manualAddCard[\s\S]*?(?=\n\/\*\*|async function genCards)/)?.[0] || '';
@@ -200,7 +201,8 @@ test('T6.3', 'sendMsg: Typing-Indikator wird entfernt bei Fehler', () => {
   const fn = js.match(/async function sendMsg[\s\S]*?(?=\n\/\/|\/\*\*)/)?.[0] || '';
   return fn.includes("getElementById('typing')?.remove()") ? true : 'Cleanup fehlt';
 });
-test('T6.4', 'sendMsg: Max-6-Nachrichten-Kontext', () => has('slice(-6)'));
+test('T6.4', 'sendMsg: begrenzter Kontext (10 Nachrichten) + purpose tutor', () =>
+  has('slice(-10)') && has("'tutor')"));
 test('T6.5', 'XP für Tutor vergeben (CFG.XP.TUTOR)', () => has('CFG.XP.TUTOR'));
 
 // ══════════════════════════════════════════════════════════════════════════

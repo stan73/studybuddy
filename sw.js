@@ -3,7 +3,7 @@
  * @description PWA-Offline-Support und Caching-Strategie.
  *              Ermöglicht das Öffnen der App ohne Internetverbindung (App-Shell).
  *              API-Anfragen (Neon, Netlify Functions, KI-Provider) werden nie gecacht.
- * @version 2.2.0
+ * @version 2.3.0
  *
  * @caching_strategy
  *   HTML-Entry-Points (/, index.html, app.html, /app/*)
@@ -27,7 +27,7 @@
  */
 
 /** @type {string} Cache-Name — bei Asset-Änderungen inkrementieren */
-const CACHE_NAME = 'studybuddy-v7';
+const CACHE_NAME = 'studybuddy-v8';
 
 /** @type {number} Maximales Alter eines Cache-First-Eintrags (7 Tage) — danach Netz bevorzugen */
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -51,6 +51,8 @@ const PRECACHE = [
   '/js/vendor/neon-client.js',
   '/js/vendor/purify.min.js',
   '/js/sync-merge.js',
+  '/js/learning.js',
+  '/fonts/inter-latin-wght-normal.woff2',
   '/manifest.json',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',

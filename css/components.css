@@ -318,3 +318,27 @@ select.input { cursor: pointer; }
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
 }
+
+/* KI-Kennzeichnung (Art. 50 KI-VO, Strategie-Review P0-10) */
+.ai-label {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--t3);
+}
+.ai-disclaimer {
+  font-size: 11px;
+  color: var(--t3);
+  margin-top: 4px;
+  text-align: center;
+}
+.ai-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  background: var(--bg-2);
+  color: var(--t3);
+  border: 1px solid var(--border);
+  vertical-align: middle;
+}
