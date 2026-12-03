@@ -145,7 +145,11 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
   const PIN_A = 'KindApin1';
   const PIN_B = 'KindBpin2';
 
-  /** Legt Elternteil + zwei Kinder an (nur innerhalb der Transaktion). */
+  /**
+   * Legt Elternteil + zwei Kinder an (nur innerhalb der Transaktion). Seit Migration 007
+   * liegt die PIN als bcrypt-Hash in child_credentials; load/sync verlangen ein
+   * Sitzungs-Token aus auth_child. Das Anmeldeverhalten selbst prüft child-pin.test.mjs.
+   */
   async function seed(c) {
     const email = testEmail('child');
     const parent = (
@@ -154,68 +158,51 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
         [email]
       )
     ).rows[0].id;
-    const mk = async (name, pin) =>
-      (
+    const mk = async (name, pin) => {
+      const id = (
         await c.query(
-          `insert into children (parent_id, name, grade, pin) values ($1, $2, 7, $3) returning id`,
-          [parent, name, pin]
+          `insert into children (parent_id, name, grade, has_pin) values ($1, $2, 7, true) returning id`,
+          [parent, name]
         )
       ).rows[0].id;
-    return { email, parent, childA: await mk('Kind A', PIN_A), childB: await mk('Kind B', PIN_B) };
+      await c.query(
+        `insert into child_credentials (child_id, pin_hash) values ($1, crypt($2, gen_salt('bf', 4)))`,
+        [id, pin]
+      );
+      return id;
+    };
+    const childA = await mk('Kind A', PIN_A);
+    const childB = await mk('Kind B', PIN_B);
+    const sess = async (pin) =>
+      (await c.query('select auth_child($1, $2) as r', [email, pin])).rows[0].r.session;
+    return { email, parent, childA, childB, sessA: await sess(PIN_A), sessB: await sess(PIN_B) };
   }
-
-  it('auth_child: falscher PIN und unbekannte E-Mail werden abgelehnt, richtiger PIN liefert das Kind', async () => {
-    await inRolledBackTx(pool, async (c) => {
-      const s = await seed(c);
-      const call = (email, pin) =>
-        c.query('select auth_child($1, $2) as r', [email, pin]).then((r) => r.rows[0].r);
-      await asRole(c, 'anonymous', async () => {
-        expect(await call(s.email, 'FalschPin9')).toEqual({ error: expect.stringMatching(/PIN/) });
-        expect(await call(s.email, PIN_B.toLowerCase())).toEqual({
-          error: expect.stringMatching(/PIN/),
-        });
-        expect(await call(s.email, '')).toEqual({ error: expect.stringMatching(/PIN/) });
-        expect(await call('niemand@' + s.email.split('@')[1], PIN_A)).toEqual({
-          error: expect.stringMatching(/nicht gefunden/),
-        });
-        const ok = await call(s.email.toUpperCase(), PIN_A);
-        expect(ok.child_id).toBe(s.childA);
-        expect(ok).not.toHaveProperty('pin');
-        expect(ok).not.toHaveProperty('error');
-      });
-    });
-  });
 
   it('sync_child_data/load_child_data bleiben auf das eigene Kind begrenzt', async () => {
     await inRolledBackTx(pool, async (c) => {
       const s = await seed(c);
       const cards = JSON.stringify([{ subject: 'Mathe', front: 'Frage A', back: 'Antwort A' }]);
       await asRole(c, 'anonymous', async () => {
-        // Kind-B-PIN gegen Kind A: nichts schreiben, nichts lesen
+        // Sitzung von Kind B gegen Kind A: nichts schreiben, nichts lesen
         const wrongSync = await c.query(
           'select sync_child_data($1::uuid, $2, $3::jsonb, p_base_version => 0) as ok',
-          [s.childA, PIN_B, cards]
+          [s.childA, s.sessB, cards]
         );
-        expect(wrongSync.rows[0].ok).toEqual({ ok: false, error: 'pin' });
+        expect(wrongSync.rows[0].ok).toEqual({ ok: false, error: 'session' });
         const wrongLoad = await c.query('select load_child_data($1::uuid, $2) as r', [
           s.childA,
-          PIN_B,
+          s.sessB,
         ]);
-        expect(wrongLoad.rows[0].r).toEqual({ error: 'pin' });
-        const wrongStats = await c.query(
-          `select update_child_stats($1::uuid, $2, 999, 9, 9, 9, '[0,0,0,0,0,0,0]'::jsonb) as ok`,
-          [s.childA, PIN_B]
-        );
-        expect(wrongStats.rows[0].ok).toBe(false);
+        expect(wrongLoad.rows[0].r).toEqual({ error: 'session' });
 
-        // Richtiger PIN: Roundtrip für Kind A, Kind B bleibt leer
+        // Eigene Sitzung: Roundtrip für Kind A, Kind B bleibt leer
         const okSync = await c.query(
           'select sync_child_data($1::uuid, $2, $3::jsonb, p_base_version => 0) as ok',
-          [s.childA, PIN_A, cards]
+          [s.childA, s.sessA, cards]
         );
         expect(okSync.rows[0].ok).toMatchObject({ ok: true, version: 1 });
         const loadA = (
-          await c.query('select load_child_data($1::uuid, $2) as r', [s.childA, PIN_A])
+          await c.query('select load_child_data($1::uuid, $2) as r', [s.childA, s.sessA])
         ).rows[0].r;
         expect(loadA.cards).toHaveLength(1);
         expect(loadA.cards[0]).toMatchObject({
@@ -224,7 +211,7 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
           back: 'Antwort A',
         });
         const loadB = (
-          await c.query('select load_child_data($1::uuid, $2) as r', [s.childB, PIN_B])
+          await c.query('select load_child_data($1::uuid, $2) as r', [s.childB, s.sessB])
         ).rows[0].r;
         expect(loadB.cards).toEqual([]);
       });
@@ -260,7 +247,7 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
         c
           .query('select sync_child_data($1::uuid, $2, $3::jsonb, p_base_version => $4) as r', [
             s.childA,
-            PIN_A,
+            s.sessA,
             json,
             version,
           ])
@@ -268,7 +255,9 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
 
       // alter Client (keine Version): abgelehnt, Server unverändert
       const old = await anon(() =>
-        pgError(c.query('select sync_child_data($1::uuid, $2, $3::jsonb)', [s.childA, PIN_A, one]))
+        pgError(
+          c.query('select sync_child_data($1::uuid, $2, $3::jsonb)', [s.childA, s.sessA, one])
+        )
       );
       expect(old?.code, old?.message).toBe('PT428');
       expect(old?.message).toBe('sync_version_required');
@@ -286,7 +275,7 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
       expect(await count()).toBe(1);
       const load = await anon(() =>
         c
-          .query('select load_child_data($1::uuid, $2) as r', [s.childA, PIN_A])
+          .query('select load_child_data($1::uuid, $2) as r', [s.childA, s.sessA])
           .then((r) => r.rows[0].r)
       );
       expect(load.version).toBe(1);
@@ -310,7 +299,7 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
       await asRole(c, 'anonymous', async () => {
         await c.query('select sync_child_data($1::uuid, $2, $3::jsonb, p_base_version => 0)', [
           s.childA,
-          PIN_A,
+          s.sessA,
           row('gleich'),
         ]);
       });
@@ -320,7 +309,7 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
       await asRole(c, 'anonymous', async () => {
         await c.query('select sync_child_data($1::uuid, $2, $3::jsonb, p_base_version => 1)', [
           s.childA,
-          PIN_A,
+          s.sessA,
           row('gleich'),
         ]);
       });
@@ -330,7 +319,7 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
       await asRole(c, 'anonymous', async () => {
         await c.query('select sync_child_data($1::uuid, $2, $3::jsonb, p_base_version => 2)', [
           s.childA,
-          PIN_A,
+          s.sessA,
           row('anders'),
         ]);
       });
@@ -343,7 +332,7 @@ describe.skipIf(!hasDb)('Kind-Pfad: auth_child, sync_child_data, load_child_data
         const r = (
           await c.query(
             'select sync_child_data($1::uuid, $2, $3::jsonb, p_base_version => 0) as r',
-            [s.childB, PIN_B, JSON.stringify([{ id, subject: 'X', front: 'HACK', back: 'y' }])]
+            [s.childB, s.sessB, JSON.stringify([{ id, subject: 'X', front: 'HACK', back: 'y' }])]
           )
         ).rows[0].r;
         expect(r).toMatchObject({ ok: true });

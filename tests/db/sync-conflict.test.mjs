@@ -83,10 +83,15 @@ describe.skipIf(!hasApi)(
       expect(link.status, JSON.stringify(link.json)).toBe(200);
       CHILD = (
         await pool.query(
-          `insert into children (parent_id, name, grade, pin) values ($1, 'Sync Kind', 6, $2) returning id`,
-          [A.id, PIN]
+          `insert into children (parent_id, name, grade, has_pin) values ($1, 'Sync Kind', 6, true) returning id`,
+          [A.id]
         )
       ).rows[0].id;
+      // Seit Migration 007: PIN als bcrypt-Hash, load/sync mit Sitzungs-Token
+      await pool.query(
+        `insert into child_credentials (child_id, pin_hash) values ($1, crypt($2, gen_salt('bf', 10)))`,
+        [CHILD, PIN]
+      );
     });
 
     afterAll(async () => {
@@ -291,16 +296,19 @@ describe.skipIf(!hasApi)(
       expect(m.conflicts).toEqual([]);
     });
 
-    it('Kind-Pfad (anonym, PIN): veraltete Version → PT409, ohne Version → PT428, load liefert version', async () => {
+    it('Kind-Pfad (anonym, Sitzung): veraltete Version → PT409, ohne Version → PT428, load liefert version', async () => {
       const anon = await anonymousJwt();
+      const login = await rpc(anon, 'auth_child', { p_parent_email: A.email, p_pin: PIN });
+      const SESSION = login.json?.session;
+      expect(SESSION, login.text).toMatch(/^[0-9a-f]{64}$/);
       const child = (rows, version) =>
         rpc(anon, 'sync_child_data', {
           p_child_id: CHILD,
-          p_pin: PIN,
+          p_session: SESSION,
           p_cards: rows,
           ...(version === undefined ? {} : { p_base_version: version }),
         });
-      const l0 = await rpc(anon, 'load_child_data', { p_child_id: CHILD, p_pin: PIN });
+      const l0 = await rpc(anon, 'load_child_data', { p_child_id: CHILD, p_session: SESSION });
       expect(l0.status, l0.text).toBe(200);
       expect(l0.json.version).toBe(0);
       const old = await child([card('kind alt')]);
@@ -310,16 +318,16 @@ describe.skipIf(!hasApi)(
       expect(ok.json).toMatchObject({ ok: true, version: 1 });
       const stale = await child([card('kind 2')], 0);
       expect(stale.json).toMatchObject({ code: 'PT409' });
-      const l1 = await rpc(anon, 'load_child_data', { p_child_id: CHILD, p_pin: PIN });
+      const l1 = await rpc(anon, 'load_child_data', { p_child_id: CHILD, p_session: SESSION });
       expect(l1.json.version).toBe(1);
       expect(l1.json.cards.map((c) => c.front)).toEqual(['kind 1']);
       const pin = await rpc(anon, 'sync_child_data', {
         p_child_id: CHILD,
-        p_pin: 'falsch',
+        p_session: 'f'.repeat(64),
         p_cards: [],
         p_base_version: 1,
       });
-      expect(pin.json).toEqual({ ok: false, error: 'pin' });
+      expect(pin.json).toEqual({ ok: false, error: 'session' });
     });
 
     it('Aufräumen: Testkonto, Kind, Karten und sync_state sind restlos weg', async () => {

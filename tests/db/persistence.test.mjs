@@ -151,6 +151,8 @@ describe.skipIf(!hasApi)('Eltern-Persistenz über Neon Auth + Data API (Dev-Bran
   });
 
   it('zweite Sitzung (neues JWT) sieht dieselben Daten — das ist der Reload-Pfad', async () => {
+    // JWTs mit gleicher Sekunde (iat) sind identisch — eine Sekunde warten, sonst flackert der Test
+    await new Promise((r) => setTimeout(r, 1100));
     const jwt2 = await fetchJwt(A.cookie);
     expect(jwt2).not.toBe(A.jwt);
     const load = await rpc(jwt2, 'load_my_data', {});
