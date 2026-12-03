@@ -11,6 +11,15 @@
   # Datei setzen, sondern nur über Netlify UI/CLI/API (siehe docs/SECURITY.md).
   node_bundler = "esbuild"
 
+# Neon Auth same-origin (Safari-/Third-Party-Cookie-Fix): der Browser spricht nur
+# mit /neon-auth/*, Netlify reicht 1:1 an Neon Auth weiter (inkl. Cookies).
+# Muss VOR dem Catch-all /* stehen.
+[[redirects]]
+  from = "/neon-auth/*"
+  to = "https://ep-royal-dew-asrz7sl6.neonauth.c-4.eu-central-1.aws.neon.tech/neondb/auth/:splat"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/app/*"
   to = "/app.html"

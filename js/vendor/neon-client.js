@@ -19,7 +19,14 @@
 import { createClient, SupabaseAuthAdapter } from './neon-js.bundle.js';
 
 // Zwei-URL-Objektform (die in npm veröffentlichte Beta akzeptiert nur diese Form).
-const AUTH_URL = 'https://ep-royal-dew-asrz7sl6.neonauth.c-4.eu-central-1.aws.neon.tech/neondb/auth';
+//
+// Neon Auth läuft über DIESELBE Domain wie die App: netlify.toml leitet /neon-auth/*
+// an den Neon-Auth-Endpunkt weiter (Upstream dort). Grund: Direkt gegen
+// *.neonauth.neon.tech ist das Sitzungs-Cookie ein Drittanbieter-Cookie — Safari
+// (Prevent cross-site tracking) und Browser ohne Third-Party-Cookies verwerfen es,
+// Login und Registrierung scheitern dann mit „Failed to retrieve user session“.
+// Same-Origin ist das Cookie ein eigenes Cookie der Seite und wird überall gespeichert.
+const AUTH_URL = `${window.location.origin}/neon-auth`;
 const DATA_API_URL =
   'https://ep-royal-dew-asrz7sl6.apirest.c-4.eu-central-1.aws.neon.tech/neondb/rest/v1';
 

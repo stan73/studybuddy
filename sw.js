@@ -27,7 +27,7 @@
  */
 
 /** @type {string} Cache-Name — bei Asset-Änderungen inkrementieren */
-const CACHE_NAME = 'studybuddy-v8';
+const CACHE_NAME = 'studybuddy-v9';
 
 /** @type {number} Maximales Alter eines Cache-First-Eintrags (7 Tage) — danach Netz bevorzugen */
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -90,6 +90,7 @@ const VENDOR_CACHE_FIRST = [
 const NEVER_CACHE = [
   'neon.tech', // Neon Data API + Managed Better Auth (JWT-behaftet)
   '/.netlify/functions/', // Netlify Functions (ai-proxy, link-profile, child-token …)
+  '/neon-auth/', // Neon Auth über den Same-Origin-Proxy (Sitzungs-Cookies)
   'anthropic.com',
   'openai.com',
   'generativelanguage.googleapis.com',

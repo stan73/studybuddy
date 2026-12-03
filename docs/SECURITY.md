@@ -8,6 +8,7 @@ StudyBuddy Pro orientiert sich am EU Cyber Resilience Act (CRA 2024/2847): SBOM 
 
 ### Authentifizierung & Autorisierung
 - **Neon Auth** (Better-Auth-kompatibel; seit 2026-07-16, zuvor Supabase Auth)
+- Neon Auth läuft **same-origin** über `/neon-auth/*` (Netlify-Proxy in `netlify.toml`): Das Sitzungs-Cookie (`__Secure-…; HttpOnly; Secure`) ist damit ein Erstanbieter-Cookie. Direkt gegen `*.neonauth.neon.tech` verwarf Safari es als Drittanbieter-Cookie — Login/Registrierung scheiterten dort. Die E2E-Tests laufen deshalb über HTTPS in Chromium **und** WebKit
 - Mindest-Passwortanforderungen: 8 Zeichen, 1 Zahl, 1 Großbuchstabe
 - Profil-Verknüpfung (`netlify/functions/link-profile.mjs`): Die E-Mail stammt ausschließlich aus `neon_auth."user"` (kein Client-Wert); ein bestehendes Profil wird nur dann auf eine neue Auth-ID umgehängt, wenn die E-Mail des Auth-Kontos verifiziert ist (sonst 403)
 - Offen (Stand 2026-09-02): `require_email_verification`/`verify_email_on_sign_up` in der Neon-Auth-Config sind noch aus; Voraussetzung dafür ist eine OTP-Eingabe im Client (`email_verification_method: otp`). Bis dahin verifiziert der Betreiber migrierte Konten manuell (`neon/migrations/003_…`)
@@ -71,7 +72,7 @@ Bitte keine öffentliche Offenlegung vor Bestätigung des Fixes.
 
 | Version | Datum | Änderungen |
 |---------|-------|-----------|
-| 2.3.0 | 2026-12-03 | Strategie-Review: Jugendschutz im KI-Proxy, Rechtsseiten, Schriften lokal (keine Google-Fonts-Anfrage), Lernlogik als getestetes Modul (js/learning.js), KI-Karten mit Prüfung vor dem Speichern, kein KI-Key mehr in localStorage, Konto-Löschung + Datenexport (Migration 008), Kinder-PIN-Hash/Sitzungen (Migration 007, Prod-Freigabe ausstehend), Health-Function, Client-Fehlermeldung, Uptime-Check, Netlify-Build als Test-Tor |
+| 2.3.0 | 2026-12-03 | Strategie-Review: Jugendschutz im KI-Proxy, Rechtsseiten, Schriften lokal (keine Google-Fonts-Anfrage), Lernlogik als getestetes Modul (js/learning.js), KI-Karten mit Prüfung vor dem Speichern, kein KI-Key mehr in localStorage, Konto-Löschung + Datenexport (Migration 008), Kinder-PIN-Hash/Sitzungen (Migration 007, Prod-Freigabe ausstehend), Health-Function, Client-Fehlermeldung, Uptime-Check, Netlify-Build als Test-Tor, Neon Auth same-origin (Safari-Login), Kind-Login ohne Race nach signOut |
 | 2.2.0 | 2026-09-02 | Härtung Stufe 0/1: Konto-Übernahme via link-profile geschlossen, KI-Keys nur serverseitig, Kind-Token im ai-proxy, Session-Gate, Passwort-Reset, Eltern-Persistenz repariert (SECURITY DEFINER), search_path bei allen DEFINER-Funktionen, toter Parallelcode entfernt, CI als Deploy-Tor. Versionsquelle: package.json |
 | 2.1.0 | 2026-07-16 | Backend-Migration Supabase → Neon (Neon Auth, Neon Data API, Netlify Functions; EU/Frankfurt) |
 | 2.0.0 | 2026-04-04 | Phase 2: Multi-File-Struktur, Security Headers, RLS |
