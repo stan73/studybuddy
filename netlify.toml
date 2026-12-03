@@ -1,5 +1,9 @@
 [build]
   publish = "."
+  # Deploy-Tor (Strategie-Review P0-11): Netlify veröffentlicht nur, wenn Lint,
+  # Text-Suite und Function-Tests grün sind. Die DB-Tests brauchen einen
+  # Dev-Branch und laufen deshalb nicht im Build.
+  command = "npm run lint && npm run test:legacy && npm run test:unit"
 
 [functions]
   # esbuild bündelt die relativen Imports aus netlify/functions/_lib zuverlässig.
@@ -33,7 +37,7 @@
     # HSTS (HTTPS only)
     Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
     # Content Security Policy
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.neon.tech https://login.microsoftonline.com https://graph.microsoft.com; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; worker-src 'self';"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https://*.neon.tech https://login.microsoftonline.com https://graph.microsoft.com; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; worker-src 'self';"
 
 # /js/* und /css/* tragen keinen Datei-Hash in der URL. Mit max-age=3600 lief
 # bis zu 1 h eine neue app.html gegen alte Assets. max-age=0 + must-revalidate:
@@ -62,6 +66,11 @@
   [headers.values]
     Cache-Control = "public, max-age=86400"
     Content-Type = "application/manifest+json"
+
+[[headers]]
+  for = "/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
 
 [[headers]]
   for = "/icons/*"

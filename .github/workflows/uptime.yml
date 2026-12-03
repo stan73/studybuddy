@@ -1,0 +1,33 @@
+name: Uptime
+
+# Synthetischer Check (Strategie-Review P0-12): stündlich Landing, App und Health-Function.
+# Schlägt ein Schritt fehl, schickt GitHub dem Repo-Owner eine Benachrichtigung.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://gleaming-gaufre-b15c11.netlify.app
+    steps:
+      - name: Landing-Seite (HTTP 200 + Titel)
+        run: |
+          html=$(curl -fsS --max-time 20 "$SITE/")
+          echo "$html" | grep -q "<title>StudyBuddy Pro" || { echo "Titel fehlt"; exit 1; }
+
+      - name: App-Seite (HTTP 200)
+        run: curl -fsS --max-time 20 -o /dev/null "$SITE/app.html"
+
+      - name: Health-Function (Datenbank erreichbar)
+        run: |
+          body=$(curl -sS --max-time 20 -w '\n%{http_code}' "$SITE/.netlify/functions/health")
+          code=$(echo "$body" | tail -1)
+          echo "$body" | head -1
+          [ "$code" = "200" ] || { echo "Health $code"; exit 1; }
