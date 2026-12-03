@@ -13,6 +13,40 @@
 
 ---
 
+## 0. Umsetzungsstand (2026-12-03, v2.3.0)
+
+Umgesetzt in diesem Durchgang — Details in den Commits und in `docs/SECURITY.md`:
+
+| ID | Stand | Was |
+|---|---|---|
+| P0-1, P0-5, P1-22 (Teil) | ✅ | Landing ohne erfundene Zahlen und Features; ein „Testphase 0 €"-Tarif; Abo-Seite in der App ehrlich; FAQ neu |
+| P0-2 | 🟡 | `impressum.html`, `datenschutz.html`, `nutzungsbedingungen.html` — **Betreiberangaben sind Platzhalter**, anwaltliche Prüfung offen |
+| P0-3 | 🟡 | Migration 007 auf Dev-Branch angewendet, Nachweis 3/3 eindeutige PINs, `tests/db` 46/46. Befund: 3 Geschwister teilen eine PIN (nur das älteste konnte sich je anmelden) → `set_child_pin` lehnt gleiche Geschwister-PINs ab. **Produktion wartet auf Freigabe** |
+| P0-6 | ⏳ | Betreiber: AVV/DPF/DSFA, Anbieterbedingungen für Minderjährige |
+| P0-7 | ✅ | Serverseitige Sicherheits-Präambel, Krisen-Erkennung im Tutor (`_lib/safety.mjs`) |
+| P0-8 | ✅ | Key im Body nur mit Eltern-JWT |
+| P0-9 | ✅ | Fachliche Fehler in Demo-/Fallback-Fragen korrigiert |
+| P0-10 | ✅ | KI-Kennzeichnung (Tutor-Antworten, KI-Karten-Badge, Hinweis) |
+| P0-11 | ✅ | Netlify-Build führt Lint + Text-Suite + Function-Tests aus; rot = kein Deploy. Staging offen |
+| P0-12 | ✅ | `health`-Function, stündlicher Uptime-Workflow, Browser-Fehler → `client-error`-Function (maskiert) |
+| P1-3 | 🟡 | Tutor-Prompt sokratisch (Hinweis vor Lösung), mehr Kontext; Gedächtnis/Persistenz offen |
+| P1-4 | ✅ | Review-Dialog für KI-Karten (bearbeiten, abwählen, übernehmen) |
+| P1-6 | 🟡 | Antwort tippen mit toleranter Prüfung; Lückentext/Zuordnen offen |
+| P1-7 | ✅ | Prüfungsmodus: Erklärung je Frage, Weiter-Button, falsche Antworten → Karten; eigene Karten als Stoffbezug |
+| P1-9 | ✅ | Neue Karten max. 10/Tag, Verteilung bis 2 Tage vor dem Termin |
+| P1-10 | 🟡 | Eine Mastery-Definition (≥ 3 Wiederholungen); XP-Kopplung offen |
+| P1-15 | 🟡 | `js/learning.js` (SM-2, Mastery, Lernlast, Antwortprüfung, MC) mit 28 Unit-Tests |
+| P1-16 | ✅ | xlsx und Chart.js werden erst bei Bedarf geladen |
+| P1-17 | 🟡 | Karte per Tastatur, Dialog-Fokus, Richtig/Falsch mit Symbol + Screenreader-Text; Kontrast-Audit offen |
+| P1-19 | 🟡 | Kein KI-Key mehr in `localStorage`; MS-Token bleibt (Integration ausgeblendet) |
+| P1-20 | 🟡 | Konto-Löschung (Migration 008, Dev getestet) + JSON-Export in den Einstellungen; Einwilligungs-Protokoll offen |
+| P2-13 | ✅ | Inter lokal, keine Google-Fonts-Anfrage, CSP angepasst |
+| P2-18 | ✅ | SECURITY.md: CRA-Aussage, Auftragsverarbeiter, Löschung realistisch |
+
+**Bewusst nicht in diesem Durchgang** (Entscheidung oder Großprojekt nötig): P1-1/P1-21 (BYOK ablösen, Kosten), P1-2 (serverseitige Aufgaben-Prompts — folgt P1-1), P1-5 (Kern-Loop, Grundsatzentscheidung Abschnitt 3), P1-8 (Review-Log/FSRS), P1-11–P1-14, P1-18, alle P2 außer P2-13/P2-18, P3.
+
+---
+
 ## 1. Executive Summary
 
 **Urteil: Fundament behalten, Produkt-Kurs wechseln.** Kein Rewrite des Backends, aber ein klarer Wechsel bei Fokus, KI-Modell und Frontend-Architektur.

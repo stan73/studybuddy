@@ -7,6 +7,12 @@ Aufwand: **S** = < 1 Tag · **M** = 1–3 Tage · **L** = > 3 Tage
 
 ---
 
+## 🧭 Strategie-Review 2026-12 — Umsetzung v2.3.0
+
+Maßgeblich ist jetzt `docs/STRATEGIE-REVIEW-2026-12.md` (Abschnitt 0 = Stand, Abschnitt 4 = TODO-Liste mit IDs P0-x … P3-x). Kurzfassung:
+- **Live mit 2.3.0:** ehrliche Landing + Rechtsseiten (Platzhalter!), Jugendschutz im KI-Proxy, KI-Kennzeichnung, Review-Dialog für KI-Karten, Antwort tippen, Prüfungsmodus mit Erklärungen, Lernlast-Verteilung, Lernlogik-Modul, lokale Schrift, kein KI-Key im Browser, Datenexport, Health/Uptime/Fehlermeldung, Netlify-Build als Test-Tor.
+- **Wartet auf Freigabe für Produktion:** `neon/migrations/007` (PIN-Hash/Sitzungen) und `008` (Konto löschen). Auf Dev-Branch angewendet, `tests/db` 46/46. Bis dahin meldet „Konto löschen“ in der App sichtbar, dass es serverseitig noch nicht freigeschaltet ist.
+
 ## 🛡️ Härtung 2026-09 — Stand (Stufe 0 komplett, Stufe 1/2 teilweise)
 
 **Kernbefund:** Die Eltern-Cloud-Persistenz war von der Neon-Migration (2026-07-16) bis zum 2026-09-02 **komplett defekt** — `sync_my_data`/`load_my_data` liefen als `SECURITY INVOKER` (Rolle `authenticated` hat kein `USAGE` auf Schema `auth`) und scheiterten bei jedem Aufruf mit 42501; die Fehler wurden von leeren `catch`-Blöcken verschluckt. Sieben Wochen lang hat kein Elternteil Karten/Aufgaben/Prüfungen geschrieben oder geladen (`cards` = 0 Zeilen). P0.1 galt in dieser Zeit fälschlich als erledigt. Der Kind-Pfad (`*_child_data`, PIN) war nicht betroffen.
@@ -38,6 +44,10 @@ Aufwand: **S** = < 1 Tag · **M** = 1–3 Tage · **L** = > 3 Tage
 ---
 
 ## 🙋 Offene Nutzer-Aufgaben (nur der Betreiber kann das)
+
+- [ ] **(2026-12)** Migration 007 + 008 auf Produktion freigeben (Befehle im Abschlussbericht / `scripts/db-migrate.mjs`), danach Data-API-Schema-Cache neu laden
+- [ ] **(2026-12)** Familie mit 3 Kindern: den zwei jüngeren Kindern eigene PINs geben (teilen sich heute die PIN des ältesten)
+- [ ] **(2026-12)** Impressum/Datenschutz: Platzhalter `[…]` ausfüllen, AVV mit Neon/Netlify/KI-Anbieter prüfen, anwaltlich prüfen lassen
 
 - [ ] **`CHILD_TOKEN_SECRET` in Netlify setzen** (Site → Environment variables; ≥ 32 zufällige Bytes, z. B. `openssl rand -hex 32`). Bis dahin antwortet der Kind-Pfad der KI-Funktionen **bewusst mit 503** (kein Rückfall auf ungeprüfte Anfragen). Nach dem Setzen: Redeploy auslösen.
 - [ ] **Neon-Auth-Flags in der Neon-Konsole** (mit den MCP-Tools nicht setzbar): `require_email_verification` / `verify_email_on_sign_up` einschalten und `allow_localhost = false`. **Vorbedingung:** eine OTP-Eingabe im Client (`email_verification_method: otp`) — sonst sperrt man Neuregistrierungen aus. Bis dahin verifiziert der Betreiber migrierte Konten manuell (Vorlage in `neon/migrations/003`).
@@ -85,14 +95,14 @@ Erledigt: ✅ Tages-Lernziel (Dashboard-Banner + Fortschrittsbalken) · ✅ **St
   - ⏳ PWA-Push „Diese 3 Karten sind heute fällig" + Eltern-Benachrichtigung bei Inaktivität ≥ X Tage.
   - ⏳ Eltern-Wochenbericht per E-Mail (Scheduled Job — GitHub-Action-Cron oder Netlify Scheduled Function — + E-Mail-Dienst).
 
-### [x] P1.2 · Foto/PDF → Karteikarten via KI — **ERLEDIGT (2026-06-25, Commit `3a0839e`, ai-proxy v4, live)** *(PDF nur mit Claude)*
+### [x] P1.2 · Foto/PDF → Karteikarten via KI — **ERLEDIGT (2026-06-25, Commit `3a0839e`, ai-proxy v4, live)** *(PDF nur mit Claude)* — Korrektur 2026-12: der „editierbare Vorschlag“ fehlte bis 2.3.0 (Review-Dialog, Strategie-Review P1-4)
 Größter wahrgenommener Mehrwert; hier gewinnen Knowunity/StudySmarter.
 - **Akzeptanz:**
   - Upload Bild/PDF → KI extrahiert Inhalte → Vorschlag editierbarer Karten → Speichern in `cards`.
   - Funktioniert für Foto eines Arbeitsblatts/einer Buchseite (OCR via Vision-Modell).
   - Free-Tier-Limit greift (siehe P0.3).
 
-### [x] P1.3 · SR-Algorithmus FSRS/SM-2 statt fixer Leiter — **ERLEDIGT (2026-06-25, Commit `f5ce636`, Migration 009, live)**
+### [x] P1.3 · SR-Algorithmus SM-2 statt fixer Leiter — **ERLEDIGT (2026-06-25, Commit `f5ce636`, Migration 009, live)** — Korrektur 2026-12: implementiert ist **SM-2**, nicht FSRS; seit 2.3.0 in `js/learning.js` mit Unit-Tests. FSRS braucht ein Review-Log (Strategie-Review P1-8)
 Heute fixe Leiter `SR_DAYS=[1,3,7,14,30]`. Adaptive Intervalle pro Karte → spürbar besserer Lernerfolg bei gleichem Aufwand.
 - **Akzeptanz:**
   - `cards` um `ease`, `reps`, `lapses` (oder FSRS-Stability/Difficulty) erweitert (Migration).

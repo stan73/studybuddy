@@ -81,7 +81,11 @@ Wenn Claude in einer 3-Versuche-Schleife hängt (z. B. Test schlägt fehl, Build
 2. Kurzbericht an User: Was versucht, was gescheitert, Hypothese, Vorschlag.
 3. User entscheidet.
 
-## 8. Aktueller Stand (2026-09-02) — Härtungsplan
+## 8. Aktueller Stand (2026-12-03) — Strategie-Review + Härtungsplan
+
+- **v2.3.0 (2026-12-03):** Umsetzung des Strategie-Reviews, Stand in `docs/STRATEGIE-REVIEW-2026-12.md` Abschnitt 0. Lernlogik liegt in `js/learning.js` (rein, Unit-getestet) — neue Lernregeln dort, nicht in `app.html`. Jugendschutz-Regeln für jede KI-Anfrage in `netlify/functions/_lib/safety.mjs`.
+- **Migration 007/008 nur auf Dev getestet, NICHT auf Prod** (Freigabe nötig, 007 enthält DROP COLUMN). Der Client läuft vor und nach 007/008.
+- **Deploy-Tor:** Netlify baut mit `npm run lint && npm run test:legacy && npm run test:unit` — rote Tests verhindern den Deploy.
 
 - **Stufe 0 abgeschlossen, Stufe 1/2 teilweise.** Maßnahmen, Commit-Hashes, Nachweise und offene Punkte stehen in `BACKLOG.md` → „Härtung 2026-09". Nicht daraus abweichen, ohne den Eintrag dort zu aktualisieren.
 - **Erkenntnis, die nicht vergessen werden darf:** Die Eltern-Cloud-Persistenz (`sync_my_data`/`load_my_data`) war von der Neon-Migration (2026-07-16) bis `183ad4f` (2026-09-02) **komplett defekt** (42501, von leeren `catch`-Blöcken verschluckt). `BACKLOG.md` P0.1 galt in dieser Zeit fälschlich als erledigt. Lehre: „erledigt" heißt **nachgewiesener Round-Trip gegen Produktion**, und Fehler müssen sichtbar sein.
@@ -91,4 +95,4 @@ Wenn Claude in einer 3-Versuche-Schleife hängt (z. B. Test schlägt fehl, Build
 
 ---
 
-**Stand: 2026-09-02 · Autor: Claude + Fatmir**
+**Stand: 2026-12-03 · Autor: Claude + Fatmir**
