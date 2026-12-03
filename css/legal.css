@@ -1,0 +1,60 @@
+/* StudyBuddy Pro — Rechtstexte (Impressum, Datenschutz, Nutzungsbedingungen) */
+.legal {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 48px 24px 80px;
+  line-height: 1.7;
+  color: var(--t1);
+}
+.legal h1 {
+  font-size: 32px;
+  margin-bottom: 8px;
+}
+.legal h2 {
+  font-size: 20px;
+  margin: 36px 0 8px;
+}
+.legal h3 {
+  font-size: 16px;
+  margin: 20px 0 4px;
+}
+.legal p,
+.legal li {
+  color: var(--t2);
+  font-size: 15px;
+}
+.legal ul {
+  padding-left: 20px;
+  margin: 8px 0;
+}
+.legal a {
+  color: var(--pri);
+}
+.legal .legal-meta {
+  color: var(--t3);
+  font-size: 13px;
+}
+.legal .legal-todo {
+  background: var(--warning-bg, #fff7ed);
+  border-left: 4px solid var(--warning, #f59e0b);
+  padding: 2px 8px;
+  font-weight: 600;
+}
+.legal table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin: 12px 0;
+}
+.legal th,
+.legal td {
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  padding: 8px 6px;
+  vertical-align: top;
+}
+.legal-back {
+  display: inline-block;
+  margin-bottom: 24px;
+  font-size: 14px;
+}

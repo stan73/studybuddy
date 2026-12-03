@@ -11,6 +11,8 @@ tests/last_report.json
 docs/SBOM.json
 .netlify/
 .gstack/
+.claude/
+fonts/
 
 # HTML bewusst nicht formatiert: .vscode setzt formatOnSave für html aus;
 # app.html (~300 KB, Inline-JS) würde eine Massen-Neuformatierung erfahren.
