@@ -472,17 +472,33 @@ async function doChildLogin() {
   const btn = document.querySelector('#auth-body .btn-primary');
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
 
-  // Eltern-Session abmelden damit init() die Kind-Session lädt
-  await sb.auth.signOut().catch(() => {});
+  // Eltern-Session nur abmelden, wenn eine besteht (damit init() die Kind-Session
+  // lädt). Ein unnötiges signOut bricht die beim Seitenstart laufende
+  // Sitzungsabfrage ab — der folgende RPC bekam dann kein Gast-Token und der
+  // Kind-Login scheiterte zufällig mit „Verbindungsfehler“.
+  try {
+    const cur = await sb.auth.getSession();
+    if (cur?.data?.session) await sb.auth.signOut();
+  } catch (e) { /* keine Sitzung — nichts abzumelden */ }
 
-  const { data, error } = await sb.rpc('auth_child', {
-    p_parent_email: em.toLowerCase(),
-    p_pin:          pin,
-  });
+  // Transportfehler (Token/Netz) kurz wiederholen; fachliche Antworten
+  // (data.error, z. B. falsche PIN) werden NICHT wiederholt.
+  let data = null, error = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    ({ data, error } = await sb.rpc('auth_child', {
+      p_parent_email: em.toLowerCase(),
+      p_pin:          pin,
+    }));
+    if (!error && data) break;
+    await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+  }
 
   if (btn) { btn.disabled = false; btn.textContent = 'Einloggen →'; }
 
-  if (error || !data) return toast('❌ Verbindungsfehler — bitte nochmal versuchen');
+  if (error || !data) {
+    console.error('[child-login]', error);
+    return toast('❌ Verbindungsfehler — bitte nochmal versuchen');
+  }
   if (data.error)     return toast('❌ ' + data.error);
 
   // Erfolg → Kind-Session speichern. Seit Migration 007 liefert auth_child ein
