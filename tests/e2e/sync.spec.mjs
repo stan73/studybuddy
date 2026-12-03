@@ -93,8 +93,8 @@ test.describe('Härtung 1.1: Sync mit Konflikterkennung (Dev-Branch)', () => {
     browser,
   }) => {
     const { email } = await apiSignUp('twod');
-    const laptop = await (await browser.newContext()).newPage();
-    const tablet = await (await browser.newContext()).newPage();
+    const laptop = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+    const tablet = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
     const errors = [];
     laptop.on('pageerror', (e) => errors.push('laptop: ' + e));
     tablet.on('pageerror', (e) => errors.push('tablet: ' + e));

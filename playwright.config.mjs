@@ -1,10 +1,8 @@
-// Playwright-Smoke (Härtungsplan 2.1c): App lokal auf 127.0.0.1:8888 gegen
+// Playwright-Smoke (Härtungsplan 2.1c): App lokal auf https://127.0.0.1:8888 gegen
 // einen Neon-Dev-Branch. Ohne E2E_* Variablen überspringen sich die Tests
 // selbst (siehe tests/e2e/smoke.spec.mjs).
 import { defineConfig, devices } from '@playwright/test';
-
-const PORT = Number(process.env.E2E_PORT || 8888);
-const BASE = `http://127.0.0.1:${PORT}`;
+import { ORIGIN as BASE } from './tests/e2e/origin.mjs';
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -17,13 +15,20 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : [['list']],
   use: {
     baseURL: BASE,
+    // Selbstsigniertes Zertifikat des lokalen E2E-Servers (tests/e2e/origin.mjs).
+    ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     locale: 'de-DE',
     // Service Worker aus: Tests sollen den Server sehen, nicht den Cache.
     serviceWorkers: 'block',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // WebKit = Safari-Engine. Safari verwirft Drittanbieter-Cookies; Login darf deshalb
+  // nur same-origin (/neon-auth) laufen — dieses Projekt hält das dauerhaft fest.
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+  ],
   // Eigener Server-Start (statt webServer): Port 8888 kann auf Entwickler-Rechnern
   // von einem fremden Dienst belegt sein — globalSetup prüft per /__e2e/health,
   // dass wirklich UNSER Server antwortet, statt still einen fremden zu benutzen.

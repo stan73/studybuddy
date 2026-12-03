@@ -105,7 +105,7 @@ test.describe('StudyBuddy Smoke (Dev-Branch)', () => {
     expect(cached, 'Nach dem Reload liegt die Karte wieder im lokalen Cache').toBe(true);
 
     // Zweite Browser-Session: frischer Kontext, Login, gleiche Daten
-    const ctx2 = await browser.newContext();
+    const ctx2 = await browser.newContext({ ignoreHTTPSErrors: true });
     const page2 = await ctx2.newPage();
     try {
       await loginViaUi(page2, email);

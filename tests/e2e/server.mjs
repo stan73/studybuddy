@@ -11,17 +11,20 @@
  *   der Dev-Branch-Verbindung). DATABASE_URL/NEON_JWKS_URL kommen aus
  *   E2E_DATABASE_URL bzw. der Auth-URL des Branches.
  *
- * Port 8888 auf 127.0.0.1: dieser Origin steht in der Neon-Auth-Trusted-Liste
- * und im CORS-Allowlist der Functions.
+ * https://127.0.0.1:8888 (tests/e2e/origin.mjs): dieser Origin muss in den Trusted
+ * Origins von Neon Auth des Dev-Branches stehen; die Functions erlauben ihn über URL.
+ * /neon-auth/* wird wie in netlify.toml an Neon Auth weitergereicht (same-origin).
  */
-import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HOST, HTTPS, ORIGIN, PORT } from './origin.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
-const PORT = Number(process.env.E2E_PORT || 8888);
-const HOST = process.env.E2E_HOST || '127.0.0.1';
 const AUTH_URL = (process.env.E2E_NEON_AUTH_URL || '').replace(/\/+$/, '');
 const API_URL = (process.env.E2E_NEON_DATA_API_URL || '').replace(/\/+$/, '');
 const DB_URL = process.env.E2E_DATABASE_URL || '';
@@ -35,7 +38,7 @@ if (/spring-brook|ep-royal-dew/i.test(AUTH_URL + API_URL + DB_URL)) {
 // Functions in-process: Umgebung setzen, BEVOR die Module geladen werden.
 if (DB_URL) process.env.DATABASE_URL = DB_URL;
 if (AUTH_URL) process.env.NEON_JWKS_URL = `${AUTH_URL}/.well-known/jwks.json`;
-process.env.URL = `http://${HOST}:${PORT}`;
+process.env.URL = ORIGIN;
 
 const FUNCTIONS = {};
 async function loadFunctions() {
@@ -71,18 +74,55 @@ async function fileOrNull(rel) {
 
 function rewriteNeonClient(src) {
   let out = src;
-  if (AUTH_URL) out = out.replace(/const AUTH_URL =\s*'[^']+';/, `const AUTH_URL = '${AUTH_URL}';`);
+  // AUTH_URL zeigt same-origin auf /neon-auth (siehe proxyAuth) — nur die Data API umbiegen.
+  if (!out.includes('/neon-auth')) {
+    throw new Error('neon-client.js: Auth läuft nicht mehr über /neon-auth — proxyAuth prüfen');
+  }
   if (API_URL)
     out = out.replace(
       /const DATA_API_URL =\s*\n?\s*'[^']+';/,
       `const DATA_API_URL = '${API_URL}';`
     );
-  if ((AUTH_URL && !out.includes(AUTH_URL)) || (API_URL && !out.includes(API_URL))) {
+  if (API_URL && !out.includes(API_URL)) {
     throw new Error(
       'neon-client.js: URL-Umschreibung fehlgeschlagen — Muster in js/vendor/neon-client.js prüfen'
     );
   }
   return out;
+}
+
+/**
+ * /neon-auth/* → Neon Auth des Dev-Branches, wie die Redirect-Regel in netlify.toml
+ * (status 200 = Proxy). Cookies und Set-Cookie gehen 1:1 durch, damit das
+ * Sitzungs-Cookie same-origin gesetzt wird — genau der Weg, den Safari braucht.
+ */
+async function proxyAuth(req, res, url) {
+  if (!AUTH_URL) {
+    res.writeHead(503, { 'content-type': 'text/plain' });
+    return res.end('E2E_NEON_AUTH_URL fehlt');
+  }
+  const target = AUTH_URL + url.pathname.slice('/neon-auth'.length) + url.search;
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const headers = {};
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (!['host', 'connection', 'content-length', 'accept-encoding'].includes(k)) headers[k] = v;
+  }
+  const up = await fetch(target, {
+    method: req.method,
+    headers,
+    body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks),
+    redirect: 'manual',
+  });
+  const out = {};
+  up.headers.forEach((v, k) => {
+    if (!['content-encoding', 'content-length', 'transfer-encoding', 'set-cookie'].includes(k))
+      out[k] = v;
+  });
+  const cookies = up.headers.getSetCookie?.() || [];
+  if (cookies.length) out['set-cookie'] = cookies;
+  res.writeHead(up.status, out);
+  res.end(Buffer.from(await up.arrayBuffer()));
 }
 
 async function callFunction(name, req, res) {
@@ -101,7 +141,7 @@ async function callFunction(name, req, res) {
   const body = Buffer.concat(chunks);
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
-  const request = new Request(`http://${HOST}:${PORT}${req.url}`, {
+  const request = new Request(`${ORIGIN}${req.url}`, {
     method: req.method,
     headers,
     body: ['GET', 'HEAD'].includes(req.method) ? undefined : body,
@@ -116,9 +156,41 @@ async function callFunction(name, req, res) {
   res.end(out);
 }
 
-const server = createServer(async (req, res) => {
+/** Selbstsigniertes Test-Zertifikat für 127.0.0.1 (einmalig erzeugt, gitignored). */
+function testCert() {
+  const dir = join(ROOT, 'tests/e2e/.cert');
+  const key = join(dir, 'key.pem');
+  const cert = join(dir, 'cert.pem');
+  if (!existsSync(key) || !existsSync(cert)) {
+    mkdirSync(dir, { recursive: true });
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-days',
+        '825',
+        '-keyout',
+        key,
+        '-out',
+        cert,
+        '-subj',
+        `/CN=${HOST}`,
+        '-addext',
+        `subjectAltName=IP:${HOST}`,
+      ],
+      { stdio: 'ignore' }
+    );
+  }
+  return { key: readFileSync(key), cert: readFileSync(cert) };
+}
+
+const handler = async (req, res) => {
   try {
-    const url = new URL(req.url, `http://${HOST}:${PORT}`);
+    const url = new URL(req.url, ORIGIN);
     const path = decodeURIComponent(url.pathname);
 
     if (path === '/__e2e/health') {
@@ -127,6 +199,8 @@ const server = createServer(async (req, res) => {
         JSON.stringify({ ok: true, server: 'studybuddy-e2e', functions: Object.keys(FUNCTIONS) })
       );
     }
+
+    if (path.startsWith('/neon-auth/')) return await proxyAuth(req, res, url);
 
     const fn = path.match(/^\/\.netlify\/functions\/([a-z-]+)$/);
     if (fn) return await callFunction(fn[1], req, res);
@@ -149,11 +223,13 @@ const server = createServer(async (req, res) => {
     res.writeHead(500, { 'content-type': 'text/plain' });
     res.end(`E2E-Server-Fehler: ${e.message}`);
   }
-});
+};
+
+const server = HTTPS ? createHttpsServer(testCert(), handler) : createHttpServer(handler);
 
 await loadFunctions();
 server.listen(PORT, HOST, () => {
   console.log(
-    `[e2e] StudyBuddy auf http://${HOST}:${PORT} (Auth: ${AUTH_URL || 'unverändert'}, Functions: ${Object.keys(FUNCTIONS).join(',') || 'keine'})`
+    `[e2e] StudyBuddy auf ${ORIGIN} (Auth-Proxy → ${AUTH_URL || 'unverändert'}, Functions: ${Object.keys(FUNCTIONS).join(',') || 'keine'})`
   );
 });

@@ -5,13 +5,14 @@
  */
 import { expect } from '@playwright/test';
 import { Pool } from '@neondatabase/serverless';
+import { ORIGIN } from './origin.mjs';
 
 export const DB_URL = process.env.E2E_DATABASE_URL || '';
 export const AUTH_URL = (process.env.E2E_NEON_AUTH_URL || '').replace(/\/+$/, '');
 export const HAS_ENV = Boolean(DB_URL && AUTH_URL && process.env.E2E_NEON_DATA_API_URL);
 export const MAIL_DOMAIN = 'studybuddy-e2e.invalid';
 export const PASSWORD = 'E2E-Passwort-1234';
-export const ORIGIN = `http://127.0.0.1:${process.env.E2E_PORT || 8888}`;
+export { ORIGIN };
 
 export const mail = (tag) =>
   `sb-e2e-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@${MAIL_DOMAIN}`;

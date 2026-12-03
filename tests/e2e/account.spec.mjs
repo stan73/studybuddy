@@ -72,7 +72,7 @@ test.describe('Konto & Kinder (Dev-Branch)', () => {
     ]);
 
     // Kind-Login in frischem Browser-Kontext
-    const kid = await (await browser.newContext()).newPage();
+    const kid = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
     await armOverlayHandler(kid);
     await kid.goto('/');
     await kid.locator('button[onclick="openAuth(\'child\')"]').first().click();

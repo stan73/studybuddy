@@ -1,5 +1,5 @@
 /**
- * Startet tests/e2e/server.mjs auf 127.0.0.1:8888 und wartet, bis
+ * Startet tests/e2e/server.mjs auf https://127.0.0.1:8888 und wartet, bis
  * /__e2e/health die Kennung "studybuddy-e2e" liefert. Antwortet unter der
  * Adresse bereits ein anderer Dienst, bricht der Lauf mit klarer Meldung ab.
  */
@@ -7,8 +7,8 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const PORT = Number(process.env.E2E_PORT || 8888);
-const BASE = `http://127.0.0.1:${PORT}`;
+import { ORIGIN as BASE, PORT } from './origin.mjs';
+
 const PID_FILE = fileURLToPath(new URL('./.server.pid', import.meta.url));
 
 async function health() {
