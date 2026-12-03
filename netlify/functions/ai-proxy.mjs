@@ -6,14 +6,17 @@
  * Zugangspfade:
  *  - Elternteil: Neon-Auth-JWT (Bearer) → Key aus api_keys des Nutzers
  *  - Kind:       HMAC-signiertes Kind-Token (child-token.mjs) → Key des Elternteils
- *  - Eigener Key im Body (Verbindungstest / Demo) → keine DB, kein Quota
+ *  - Eigener Key im Body (Verbindungstest beim Speichern) → nur mit gültigem
+ *    Eltern-JWT; der Proxy ist kein offenes Relay für fremde Keys.
  * Serverseitige Grenzen (max_tokens, Nachrichten, Bildgröße, Upstream-Timeout)
- * gelten unabhängig davon, was der Client schickt.
+ * und Jugendschutz-Regeln (_lib/safety.mjs) gelten unabhängig davon, was der
+ * Client schickt: Der Client-Prompt wird nie allein verwendet.
  */
 import { neon } from "@neondatabase/serverless";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { childTokenSecret, verifyChildToken } from "./_lib/child-token.mjs";
 import { corsHeaders } from "./_lib/cors.mjs";
+import { buildSystemPrompt, CRISIS_RESPONSE, detectCrisis } from "./_lib/safety.mjs";
 
 const sql = neon(process.env.DATABASE_URL);
 const JWKS = createRemoteJWKSet(new URL(process.env.NEON_JWKS_URL));
@@ -55,13 +58,13 @@ export default async (req) => {
   }
   if (!body || typeof body !== "object") return err(400, "Ungültiger Request-Body");
 
-  const { provider, messages, system, apiKey: passedKey, childToken, image } = body;
+  const { provider, messages, system: clientSystem, apiKey: passedKey, childToken, image, purpose } = body;
 
   // ── Eingaben validieren ────────────────────────────────────────────────────
   if (typeof provider !== "string" || !MODELS[provider]) return err(400, `Unbekannter Provider: ${String(provider)}`);
   const msgErr = validateMessages(messages);
   if (msgErr) return err(400, msgErr);
-  if (system != null && (typeof system !== "string" || system.length > MAX_SYSTEM_CHARS)) {
+  if (clientSystem != null && (typeof clientSystem !== "string" || clientSystem.length > MAX_SYSTEM_CHARS)) {
     return err(400, `system muss ein String bis ${MAX_SYSTEM_CHARS} Zeichen sein`);
   }
   const maxTok = clampMaxTok(body.maxTok);
@@ -100,6 +103,22 @@ export default async (req) => {
       ownerId = await verifiedSub(req);
     }
 
+    // Eigener Key im Body nur für angemeldete Eltern (Key-Test beim Speichern).
+    // Ohne Anmeldung wäre der Proxy ein offenes Relay hinter CORS (Review P0-8).
+    if (passedKey && (!ownerId || childId)) {
+      return err(401, "Nicht autorisiert — zum Testen eines API-Keys bitte als Elternteil einloggen");
+    }
+
+    // Krisen-Hinweise im Tutor: feste Antwort mit Hilfsangeboten, ohne KI-Aufruf
+    // und ohne Kontingent-Verbrauch (Review P0-7).
+    if (purpose === "tutor") {
+      const last = messages[messages.length - 1];
+      if (last?.role === "user" && detectCrisis(last.content)) {
+        return ok(CORS, CRISIS_RESPONSE, { safety: "crisis" });
+      }
+    }
+    const system = buildSystemPrompt(clientSystem);
+
     // ── API-Key serverseitig auflösen ──────────────────────────────────────
     if (!apiKey) {
       if (!ownerId) return err(401, "Nicht autorisiert — bitte einloggen");
@@ -121,7 +140,7 @@ export default async (req) => {
       if ((prof[0]?.subscription ?? "free") === "free") {
         const q = await sql`select consume_ai_quota(${ownerId}::uuid, ${FREE_DAILY_LIMIT}) as allowed`;
         if (q[0]?.allowed === false) {
-          return err(429, `Tageslimit erreicht (${FREE_DAILY_LIMIT} KI-Anfragen/Tag im Gratis-Tarif). Upgrade für unbegrenzte Anfragen.`);
+          return err(429, `Tageslimit erreicht (${FREE_DAILY_LIMIT} KI-Anfragen pro Tag in der Testphase) — morgen geht es weiter.`);
         }
       }
     }
@@ -140,7 +159,7 @@ export default async (req) => {
         r = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-          body: JSON.stringify({ model: MODELS.claude, max_tokens: maxTok, system: system || undefined, messages: claudeMsgs }),
+          body: JSON.stringify({ model: MODELS.claude, max_tokens: maxTok, system, messages: claudeMsgs }),
         });
         d = await r.json().catch(() => ({}));
         if (!r.ok) return err(upstreamStatus(r.status), d?.error?.message ?? r.statusText);
@@ -152,7 +171,7 @@ export default async (req) => {
           { type: "text", text: m.content },
           { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } },
         ]) : messages;
-        const msgs = system ? [{ role: "system", content: system }, ...oaiMsgs] : oaiMsgs;
+        const msgs = [{ role: "system", content: system }, ...oaiMsgs];
         r = await fetchWithTimeout("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
@@ -171,12 +190,15 @@ export default async (req) => {
         }
         return { role: m.role === "assistant" ? "model" : "user", parts };
       });
-      if (system) contents.unshift({ role: "user", parts: [{ text: system }] });
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.gemini}:generateContent?key=${encodeURIComponent(apiKey)}`;
       r = await fetchWithTimeout(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: maxTok } }),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents,
+          generationConfig: { maxOutputTokens: maxTok },
+        }),
       });
       d = await r.json().catch(() => ({}));
       if (!r.ok) return err(upstreamStatus(r.status), d?.error?.message ?? r.statusText);
@@ -194,8 +216,8 @@ export default async (req) => {
 
 // ── Helfer ───────────────────────────────────────────────────────────────────
 
-function ok(CORS, text) {
-  return new Response(JSON.stringify({ text }), { headers: { ...CORS, "Content-Type": "application/json" } });
+function ok(CORS, text, extra = {}) {
+  return new Response(JSON.stringify({ text, ai: true, ...extra }), { headers: { ...CORS, "Content-Type": "application/json" } });
 }
 
 /** Ersetzt den content der letzten User-Nachricht durch ein Content-Array (Vision/PDF). */
